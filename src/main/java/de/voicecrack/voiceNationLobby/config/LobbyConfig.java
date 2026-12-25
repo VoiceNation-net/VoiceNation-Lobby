@@ -146,6 +146,10 @@ public final class LobbyConfig {
         plugin.getConfig().set("servers.proxy-cache", servers);
     }
 
+    public List<String> proxyCache() {
+        return plugin.getConfig().getStringList("servers.proxy-cache");
+    }
+
     public String prefix() {
         return PREFIX;
     }

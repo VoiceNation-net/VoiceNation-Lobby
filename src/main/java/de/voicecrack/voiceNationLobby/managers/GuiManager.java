@@ -442,7 +442,12 @@ public final class GuiManager {
             int visible = Math.min(7, Math.max(0, rows.size() - page * 7));
             int index = page * 7 + slot - firstSlot;
             if (slot >= firstSlot && slot < firstSlot + visible && index < rows.size()) {
-                messaging.connect(player, String.valueOf(rows.get(index).get("server")));
+                String targetServer = String.valueOf(rows.get(index).get("server"));
+                if (holder.type() == GuiType.NAVIGATOR) {
+                    messaging.connectWhenAvailable(player, targetServer);
+                } else {
+                    messaging.connect(player, targetServer);
+                }
             }
         }
     }

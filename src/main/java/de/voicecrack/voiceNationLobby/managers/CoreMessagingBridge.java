@@ -1,10 +1,13 @@
 package de.voicecrack.voiceNationLobby.managers;
 
 import de.voicecrack.voiceNationLobby.config.LobbyConfig;
+import de.voicecrack.voiceNationLobby.util.LobbyText;
 import org.bukkit.Bukkit;
+import org.bukkit.Sound;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.messaging.PluginMessageListener;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.scheduler.BukkitTask;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -21,11 +24,13 @@ import java.util.logging.Level;
 public final class CoreMessagingBridge implements PluginMessageListener {
     private static final String BUNGEE_CHANNEL = "BungeeCord";
     private static final String CORE_CHANNEL = "voicenation:main";
+    private static final long SERVER_CHECK_TIMEOUT_TICKS = 100L;
 
     private final JavaPlugin plugin;
     private final LobbyConfig config;
     private final Map<String, Integer> serverCounts = new ConcurrentHashMap<>();
     private final Map<UUID, String> playerServers = new ConcurrentHashMap<>();
+    private final Map<UUID, PendingServerCheck> pendingServerChecks = new ConcurrentHashMap<>();
     private GuiManager guiManager;
 
     public CoreMessagingBridge(JavaPlugin plugin, LobbyConfig config) {
@@ -34,6 +39,8 @@ public final class CoreMessagingBridge implements PluginMessageListener {
     }
 
     public void unregisterChannels() {
+        pendingServerChecks.values().forEach(pending -> pending.timeout().cancel());
+        pendingServerChecks.clear();
         plugin.getServer().getMessenger().unregisterIncomingPluginChannel(plugin, BUNGEE_CHANNEL, this);
         plugin.getServer().getMessenger().unregisterOutgoingPluginChannel(plugin, BUNGEE_CHANNEL);
         plugin.getServer().getMessenger().unregisterIncomingPluginChannel(plugin, CORE_CHANNEL, this);
@@ -57,6 +64,8 @@ public final class CoreMessagingBridge implements PluginMessageListener {
 
     public void removePlayer(UUID player) {
         playerServers.remove(player);
+        PendingServerCheck pending = pendingServerChecks.remove(player);
+        if (pending != null) pending.timeout().cancel();
     }
 
     public String playerServer(UUID player) {
@@ -69,6 +78,23 @@ public final class CoreMessagingBridge implements PluginMessageListener {
 
     public void connect(Player player, String server) {
         sendBungee(player, "Connect", server);
+    }
+
+    public void connectWhenAvailable(Player player, String targetServer) {
+        if (!plugin.isEnabled() || !player.isOnline() || targetServer == null || targetServer.isBlank()) return;
+        List<String> proxyServers = config.proxyCache();
+        if (!proxyServers.isEmpty() && proxyServers.stream()
+                .noneMatch(server -> server.equalsIgnoreCase(targetServer))) {
+            notifyUnavailable(player);
+            return;
+        }
+        UUID playerId = player.getUniqueId();
+        BukkitTask timeout = Bukkit.getScheduler().runTaskLater(plugin,
+                () -> completeServerCheck(playerId, targetServer, false), SERVER_CHECK_TIMEOUT_TICKS);
+        PendingServerCheck pending = new PendingServerCheck(targetServer, timeout);
+        PendingServerCheck previous = pendingServerChecks.put(playerId, pending);
+        if (previous != null) previous.timeout().cancel();
+        sendCore(player, "SERVER_STATUS_REQUEST", playerId.toString(), player.getName(), targetServer);
     }
 
     public void requestPlayerCount(Player player, String server) {
@@ -172,8 +198,11 @@ public final class CoreMessagingBridge implements PluginMessageListener {
                     plugin.getLogger().log(Level.FINE, "Ignored a proxy response during plugin shutdown.", exception);
                 }
             } else if (subchannel.equals("GetServers")) {
-                String[] servers = input.readUTF().split(",\\s*");
-                config.setProxyCache(List.of(servers));
+                List<String> servers = new ArrayList<>();
+                for (String server : input.readUTF().split(",\\s*")) {
+                    if (!server.isBlank()) servers.add(server);
+                }
+                config.setProxyCache(List.copyOf(servers));
             }
         } catch (IOException exception) {
             plugin.getLogger().log(Level.FINE, "Ignored an unrecognized proxy response.", exception);
@@ -181,6 +210,14 @@ public final class CoreMessagingBridge implements PluginMessageListener {
     }
 
     public void handleCoreMessage(Player connectionCarrier, String command, List<String> fields) {
+        if (command.equals("TELEPORT_SPAWN")) {
+            handleSpawnTeleport(connectionCarrier, fields);
+            return;
+        }
+        if (command.equals("SERVER_STATUS_RESPONSE")) {
+            handleServerStatusResponse(connectionCarrier, fields);
+            return;
+        }
         if (command.equals("PLAYER_SERVER")) {
             if (fields.size() != 2 || fields.get(1).isBlank()) {
                 plugin.getLogger().warning("Core sent PLAYER_SERVER with an invalid field count or server name.");
@@ -216,6 +253,53 @@ public final class CoreMessagingBridge implements PluginMessageListener {
             return;
         }
         guiManager.handleCoreMessage(connectionCarrier, command, fields);
+    }
+
+    private void handleSpawnTeleport(Player connectionCarrier, List<String> fields) {
+        if (fields.size() != 2 || !connectionCarrier.getUniqueId().toString().equals(fields.get(0))
+                || !connectionCarrier.getName().equals(fields.get(1))) {
+            plugin.getLogger().warning("Core sent TELEPORT_SPAWN with an invalid viewer header.");
+            return;
+        }
+        if (connectionCarrier.teleport(config.spawnLocation())) {
+            connectionCarrier.playSound(connectionCarrier.getLocation(), Sound.ENTITY_ENDERMAN_TELEPORT,
+                    0.8f, 1.0f);
+            LobbyText.tell(connectionCarrier, config, "Teleported to the lobby spawn.");
+        } else {
+            LobbyText.tell(connectionCarrier, config, "Could not teleport you to the lobby spawn.");
+        }
+    }
+
+    private void handleServerStatusResponse(Player connectionCarrier, List<String> fields) {
+        if (fields.size() != 4 || !connectionCarrier.getUniqueId().toString().equals(fields.get(0))
+                || !connectionCarrier.getName().equals(fields.get(1))
+                || fields.get(2).isBlank()
+                || (!fields.get(3).equals("true") && !fields.get(3).equals("false"))) {
+            plugin.getLogger().warning("Core sent SERVER_STATUS_RESPONSE with invalid fields.");
+            return;
+        }
+        completeServerCheck(connectionCarrier.getUniqueId(), fields.get(2), Boolean.parseBoolean(fields.get(3)));
+    }
+
+    private void completeServerCheck(UUID playerId, String targetServer, boolean available) {
+        PendingServerCheck pending = pendingServerChecks.get(playerId);
+        if (pending == null || !pending.targetServer().equalsIgnoreCase(targetServer)
+                || !pendingServerChecks.remove(playerId, pending)) {
+            return;
+        }
+        pending.timeout().cancel();
+        Player player = Bukkit.getPlayer(playerId);
+        if (player == null || !player.isOnline()) return;
+        if (available) {
+            connect(player, pending.targetServer());
+        } else {
+            notifyUnavailable(player);
+        }
+    }
+
+    private void notifyUnavailable(Player player) {
+        LobbyText.tell(player, config, "This game mode is currently unavailable or under maintenance.");
+        player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, 1.0f, 0.7f);
     }
 
     private boolean hasValidGuiPayload(String command, List<String> fields) {
@@ -282,5 +366,8 @@ public final class CoreMessagingBridge implements PluginMessageListener {
             if (viewer != null && viewer.isOnline()) return viewer;
         }
         return null;
+    }
+
+    private record PendingServerCheck(String targetServer, BukkitTask timeout) {
     }
 }
