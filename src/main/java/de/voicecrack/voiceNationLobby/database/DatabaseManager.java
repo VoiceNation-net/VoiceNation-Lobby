@@ -150,45 +150,6 @@ public final class DatabaseManager implements AutoCloseable {
                 .toList());
     }
 
-    public CompletableFuture<Void> respondRequest(UUID target, UUID sender, boolean accept) {
-        return CompletableFuture.runAsync(() -> {
-            try (Connection connection = source.getConnection()) {
-                connection.setAutoCommit(false);
-                List<String> columns = columns(connection, "vn_friend_requests");
-                String receiver = chooseColumn(columns, "target_uuid", "to_uuid", "receiver_uuid",
-                        "recipient_uuid", "friend_uuid");
-                String senderColumn = chooseColumn(columns, "sender_uuid", "from_uuid", "requester_uuid",
-                        "player_uuid", "uuid");
-                if (receiver == null || senderColumn == null) {
-                    throw new SQLException("Friend request schema is missing UUID columns.");
-                }
-                try (PreparedStatement delete = connection.prepareStatement("DELETE FROM vn_friend_requests WHERE "
-                        + receiver + "=? AND " + senderColumn + "=?")) {
-                    delete.setString(1, target.toString());
-                    delete.setString(2, sender.toString());
-                    delete.executeUpdate();
-                }
-                if (accept) {
-                    List<String> friendColumns = columns(connection, "vn_friends");
-                    String first = chooseColumn(friendColumns, "player_uuid", "owner_uuid", "user_uuid", "uuid");
-                    String second = chooseColumn(friendColumns, "friend_uuid", "target_uuid", "friend");
-                    if (first == null || second == null) {
-                        throw new SQLException("Friend table schema is missing UUID columns.");
-                    }
-                    try (PreparedStatement insert = connection.prepareStatement(
-                            "INSERT INTO vn_friends (" + first + "," + second + ") VALUES (?,?)")) {
-                        insert.setString(1, target.toString());
-                        insert.setString(2, sender.toString());
-                        insert.executeUpdate();
-                    }
-                }
-                connection.commit();
-            } catch (SQLException exception) {
-                throw new CompletionException(exception);
-            }
-        });
-    }
-
     public CompletableFuture<RewardState> reward(UUID uuid) {
         return CompletableFuture.supplyAsync(() -> {
             try (Connection connection = source.getConnection();
@@ -280,24 +241,6 @@ public final class DatabaseManager implements AutoCloseable {
         });
     }
 
-    public CompletableFuture<Boolean> resolveReport(int reportId, String handledBy, String status) {
-        if (!status.equals("ACCEPTED") && !status.equals("DENIED")) {
-            return CompletableFuture.failedFuture(new IllegalArgumentException("Invalid report resolution status."));
-        }
-        return CompletableFuture.supplyAsync(() -> {
-            try (Connection connection = source.getConnection();
-                 PreparedStatement statement = connection.prepareStatement(
-                         "UPDATE vn_reports SET status=?, handled_by=? WHERE id=? AND status='OPEN'")) {
-                statement.setString(1, status);
-                statement.setString(2, handledBy);
-                statement.setInt(3, reportId);
-                return statement.executeUpdate() > 0;
-            } catch (SQLException exception) {
-                throw new CompletionException(exception);
-            }
-        });
-    }
-
     public String cachedName(UUID uuid) {
         return playerCache.getOrDefault(uuid, uuid.toString());
     }
@@ -361,19 +304,6 @@ public final class DatabaseManager implements AutoCloseable {
         } catch (SQLException exception) {
             throw new CompletionException(exception);
         }
-    }
-
-    private List<String> columns(Connection connection, String table) throws SQLException {
-        List<String> columns = new ArrayList<>();
-        try (ResultSet result = connection.getMetaData().getColumns(connection.getCatalog(), null, table, null)) {
-            while (result.next()) columns.add(result.getString("COLUMN_NAME").toLowerCase(Locale.ROOT));
-        }
-        return columns;
-    }
-
-    private String chooseColumn(List<String> columns, String... choices) {
-        for (String choice : choices) if (columns.contains(choice)) return choice;
-        return null;
     }
 
     @Override

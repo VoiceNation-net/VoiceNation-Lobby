@@ -23,12 +23,13 @@ public final class VoiceNationLobby extends JavaPlugin {
     private LobbyConfig lobbyConfig;
     private DatabaseManager databaseManager;
     private LampAnimator lampAnimator;
+    private CoreMessagingBridge messaging;
 
     @Override
     public void onEnable() {
         saveDefaultConfig();
         lobbyConfig = new LobbyConfig(this);
-        CoreMessagingBridge messaging = new CoreMessagingBridge(this, lobbyConfig);
+        messaging = new CoreMessagingBridge(this, lobbyConfig);
         databaseManager = new DatabaseManager(lobbyConfig, messaging::setPlayerServer);
         HotbarManager hotbarManager = new HotbarManager(this, lobbyConfig, databaseManager);
         GuiManager guiManager = new GuiManager(this, lobbyConfig, databaseManager, messaging);
@@ -68,6 +69,7 @@ public final class VoiceNationLobby extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if (messaging != null) messaging.unregisterChannels();
         if (lampAnimator != null) lampAnimator.stop();
         if (databaseManager != null) databaseManager.close();
         getLogger().info("VoiceNation-Lobby disabled.");

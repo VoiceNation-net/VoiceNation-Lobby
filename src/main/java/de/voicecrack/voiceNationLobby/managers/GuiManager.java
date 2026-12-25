@@ -131,10 +131,6 @@ public final class GuiManager {
         openSelector(player, GuiType.LOBBY_SELECTOR, 0, rows, this::lobbyItem);
     }
 
-    private void openPunishGui(Player player, String targetUuid, String targetName) {
-        openPunishGui(player, targetUuid, targetName, null);
-    }
-
     private void openPunishGui(Player player, String targetUuid, String targetName, String reportId) {
         if (targetUuid == null || targetUuid.isBlank() || targetName == null || targetName.isBlank()) {
             List<GuiEntry> entries = new ArrayList<>();
@@ -173,8 +169,7 @@ public final class GuiManager {
         player.openInventory(inventory);
     }
 
-    private void openPunishReasonGui(Player player, String targetName, String category, String duration,
-                                     String reportId, boolean directMode, String punishmentType) {
+    private void openPunishReasonGui(Player player, String targetName, String category, String reportId) {
         if (targetName == null || targetName.isBlank() || category == null || category.isBlank()) {
             plugin.getLogger().warning("Ignoring punishment reason GUI with missing target or category.");
             return;
@@ -184,8 +179,7 @@ public final class GuiManager {
             plugin.getLogger().warning("Ignoring invalid report ID in punishment reason GUI: " + reportId);
         }
 
-        PendingReasonSession session = new PendingReasonSession(targetName, category,
-                duration == null ? "" : duration.trim(), validReportId, directMode, punishmentType, null);
+        PendingReasonSession session = new PendingReasonSession(targetName, category, validReportId, null);
         openReasonGui(player, session, "<#E03CE0>Enter Reason: <white>" + escape(targetName));
     }
 
@@ -195,8 +189,7 @@ public final class GuiManager {
             plugin.getLogger().warning("Ignoring report reason GUI with invalid target or report type.");
             return;
         }
-        PendingReasonSession session = new PendingReasonSession(targetName, null, "", null,
-                false, null, reportType);
+        PendingReasonSession session = new PendingReasonSession(targetName, null, null, reportType);
         openReasonGui(player, session, "<#E03CE0>Report Reason: <white>" + escape(targetName));
     }
 
@@ -344,7 +337,7 @@ public final class GuiManager {
     }
 
     private void openReviewGui(Player player, int reportId, String reporter, String target,
-                               String reason, String log) {
+                               String reason, String evidence, String log) {
         VoiceNationGuiHolder holder = new VoiceNationGuiHolder(GuiType.REPORT_REVIEW,
                 Map.of("reportId", reportId, "targetName", target));
         Inventory inventory = Bukkit.createInventory(holder, 27,
@@ -354,6 +347,7 @@ public final class GuiManager {
         inventory.setItem(4, item(Material.PAPER, "<#FF55FF>Report " + reportId + "</#FF55FF>",
                 List.of("<gray>Reporter: <white>" + escape(reporter), "<gray>Target: <white>" + escape(target),
                         "<gray>Reason: <white>" + escape(reason),
+                        "<gray>Evidence: <white>" + escape(evidence),
                         "<gray>Chat log / Replay: <white>" + escape(log))));
         String[] categories = {"chat_minor", "toxicity", "advertising", "bugusing", "cheating", "ban_evasion"};
         Material[] materials = {Material.PAPER, Material.SPIDER_EYE, Material.OAK_SIGN,
@@ -534,26 +528,6 @@ public final class GuiManager {
                 if (reportId == null && fields.size() > 2) reportId = fields.get(2);
                 openPunishGui(player, targetUuid, targetName, reportId);
             }
-            case "OPEN_PUNISH_REASON_GUI" -> {
-                String targetName = field(fields, 0, "");
-                String category = field(fields, 1, "");
-                String thirdField = field(fields, 2, "");
-                String reportId = normalizeReportId(thirdField);
-                String duration = field(fields, 3, "");
-                if (reportId == null && !thirdField.isBlank()) {
-                    duration = thirdField;
-                    reportId = reportIdField(fields, 3);
-                }
-                openPunishReasonGui(player, targetName, category, duration, reportId, false, null);
-            }
-            case "OPEN_DIRECT_PUNISH_REASON_GUI" -> {
-                String targetName = field(fields, 0, "");
-                String punishmentType = field(fields, 1, "").toUpperCase(Locale.ROOT);
-                String duration = field(fields, 2, "");
-                String category = field(fields, 3, "");
-                String reportId = reportIdField(fields, 4);
-                openPunishReasonGui(player, targetName, category, duration, reportId, true, punishmentType);
-            }
             case "OPEN_REPORT_GUI" -> {
                 TargetSelection target = targetSelection(fields);
                 openReportGui(player, target.uuid(), target.name(),
@@ -573,33 +547,24 @@ public final class GuiManager {
             return;
         }
         int reportId = Integer.parseInt(reportIdText);
-        if (fields.size() >= 5) {
-            openReviewGui(player, reportId, field(fields, 1, "Unknown"),
-                    field(fields, 2, "Unknown"), field(fields, 3, "No reason provided"),
-                    field(fields, 4, "No log / replay ID"));
-            return;
-        }
-        if (fields.size() >= 2) {
-            openReviewGui(player, reportId, "Unknown", field(fields, 1, "Unknown"),
-                    "No reason provided", "No log / replay ID");
-            return;
-        }
+        String targetFallback = field(fields, 1, "Unknown");
         if (database == null) {
-            openReviewGui(player, reportId, "Unknown", "Unknown",
-                    "No reason provided", "No log / replay ID");
+            openReviewGui(player, reportId, "Unknown", targetFallback,
+                    "Unknown", "No evidence provided", "No log / replay ID");
             return;
         }
         database.findReport(Integer.toString(reportId)).thenAccept(report -> Bukkit.getScheduler().runTask(plugin, () -> {
             if (!player.isOnline()) return;
             if (report == null) {
-                openReviewGui(player, reportId, "Unknown", "Unknown",
-                        "No reason provided", "No log / replay ID");
+                openReviewGui(player, reportId, "Unknown", targetFallback,
+                        "Unknown", "No evidence provided", "No log / replay ID");
                 return;
             }
             openReviewGui(player, reportId,
                     reportValue(report, "reporter_name", "reporter", "reporter_uuid", "created_by"),
                     reportValue(report, "target_name", "target", "target_uuid", "reported_player"),
-                    reportValue(report, "reason", "description", "category", "type"),
+                    reportValue(report, "reason", "category", "type"),
+                    reportField(report, "evidence", "No evidence provided"),
                     reportValue(report, "chat_log", "chatlog", "replay_id", "log_id"));
         })).exceptionally(error -> {
             plugin.getLogger().log(Level.WARNING, "Could not load report " + reportId, error);
@@ -706,7 +671,7 @@ public final class GuiManager {
         if (slot >= 10 && slot < 10 + categories.length) {
             String reportId = String.valueOf(holder.data().getOrDefault("reportId", ""));
             openPunishReasonGui(player, String.valueOf(holder.data().get("targetName")),
-                    categories[slot - 10], "", reportId, false, null);
+                    categories[slot - 10], reportId);
         } else if (slot == 16) {
             handleReportDenyClick(player, holder);
         }
@@ -727,7 +692,7 @@ public final class GuiManager {
         if (slot >= 10 && slot < 16) {
             String[] categories = {"chat_minor", "toxicity", "advertising", "bugusing", "cheating", "ban_evasion"};
             openPunishReasonGui(player, String.valueOf(holder.data().get("targetName")),
-                    categories[slot - 10], "", id, false, null);
+                    categories[slot - 10], id);
         }
     }
 
@@ -797,15 +762,6 @@ public final class GuiManager {
             messaging.sendReportPunished(player, normalizedReportId, session.category(), evidence);
             return;
         }
-        if (session.directMode()) {
-            String escapedEvidence = evidence.replace("\\", "\\\\").replace("\"", "\\\"");
-            String type = session.punishmentType().toLowerCase(Locale.ROOT);
-            String command = type.equals("warn")
-                    ? "warn " + session.targetName() + " " + session.category()
-                    : type + " " + session.targetName() + " " + session.duration() + " " + session.category();
-            messaging.runCoreCommand(player, command + " \"" + escapedEvidence + "\"");
-            return;
-        }
         messaging.sendPunishment(player, session.targetName(), session.category(), evidence);
     }
 
@@ -872,25 +828,6 @@ public final class GuiManager {
         });
     }
 
-    private void resolveReport(Player player, String id, String status) {
-        int reportId;
-        try {
-            reportId = Integer.parseInt(id);
-        } catch (NumberFormatException exception) {
-            LobbyText.tell(player, config, "This report has an invalid ID.");
-            return;
-        }
-        database.resolveReport(reportId, player.getName(), status).thenAccept(updated ->
-                Bukkit.getScheduler().runTask(plugin, () -> {
-                    if (!updated && player.isOnline()) LobbyText.tell(player, config, "This report is already closed.");
-                })).exceptionally(error -> {
-            plugin.getLogger().log(Level.WARNING, "Could not resolve report " + reportId, error);
-            Bukkit.getScheduler().runTask(plugin, () ->
-                    LobbyText.tell(player, config, "The report could not be closed."));
-            return null;
-        });
-    }
-
     private ItemStack navigatorItem(Map<?, ?> row) {
         return item(parseMaterial(String.valueOf(row.containsKey("material") ? row.get("material") : "GRASS_BLOCK"),
                         Material.GRASS_BLOCK),
@@ -937,6 +874,11 @@ public final class GuiManager {
         return "Unknown";
     }
 
+    private static String reportField(Map<String, Object> report, String column, String fallback) {
+        Object value = report.get(column);
+        return value == null || value.toString().isBlank() ? fallback : value.toString();
+    }
+
     private String field(List<String> values, int index, String fallback) {
         return index < values.size() ? values.get(index) : fallback;
     }
@@ -961,8 +903,6 @@ public final class GuiManager {
     private record ReportTarget(UUID uuid, String name) {
     }
 
-    private record PendingReasonSession(String targetName, String category, String duration,
-                                        String reportId, boolean directMode, String punishmentType,
-                                        String reportType) {
+    private record PendingReasonSession(String targetName, String category, String reportId, String reportType) {
     }
 }

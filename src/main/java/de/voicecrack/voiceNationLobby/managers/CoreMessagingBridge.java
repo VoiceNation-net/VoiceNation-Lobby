@@ -33,6 +33,13 @@ public final class CoreMessagingBridge implements PluginMessageListener {
         this.config = config;
     }
 
+    public void unregisterChannels() {
+        plugin.getServer().getMessenger().unregisterIncomingPluginChannel(plugin, BUNGEE_CHANNEL, this);
+        plugin.getServer().getMessenger().unregisterOutgoingPluginChannel(plugin, BUNGEE_CHANNEL);
+        plugin.getServer().getMessenger().unregisterIncomingPluginChannel(plugin, CORE_CHANNEL, this);
+        plugin.getServer().getMessenger().unregisterOutgoingPluginChannel(plugin, CORE_CHANNEL);
+    }
+
     public void registerChannels() {
         plugin.getServer().getMessenger().registerOutgoingPluginChannel(plugin, BUNGEE_CHANNEL);
         plugin.getServer().getMessenger().registerIncomingPluginChannel(plugin, BUNGEE_CHANNEL, this);
@@ -73,6 +80,7 @@ public final class CoreMessagingBridge implements PluginMessageListener {
     }
 
     public void sendCore(Player player, String command, String... values) {
+        if (!plugin.isEnabled() || !player.isOnline()) return;
         try (ByteArrayOutputStream bytes = new ByteArrayOutputStream();
              DataOutputStream output = new DataOutputStream(bytes)) {
             output.writeUTF(command);
@@ -81,6 +89,8 @@ public final class CoreMessagingBridge implements PluginMessageListener {
             player.sendPluginMessage(plugin, CORE_CHANNEL, bytes.toByteArray());
         } catch (IOException exception) {
             plugin.getLogger().log(Level.WARNING, "Could not send VoiceNation-Core message.", exception);
+        } catch (IllegalArgumentException | IllegalStateException exception) {
+            plugin.getLogger().log(Level.FINE, "Could not send a VoiceNation-Core message after disconnect.", exception);
         }
     }
 
@@ -92,8 +102,8 @@ public final class CoreMessagingBridge implements PluginMessageListener {
         sendCore(player, "EXECUTE_PUNISH", targetName, category, evidence);
     }
 
-    public void sendReport(Player player, String targetName, String reportType, String reason) {
-        sendCore(player, "EXECUTE_REPORT", targetName, reportType, reason);
+    public void sendReport(Player player, String targetName, String reportType, String evidence) {
+        sendCore(player, "EXECUTE_REPORT", targetName, reportType, evidence);
     }
 
     public void sendReportDenied(Player player, Object reportId) {
@@ -107,6 +117,7 @@ public final class CoreMessagingBridge implements PluginMessageListener {
 
     @Override
     public void onPluginMessageReceived(String channel, Player connectionCarrier, byte[] message) {
+        if (!plugin.isEnabled() || !connectionCarrier.isOnline()) return;
         if (channel.equals(BUNGEE_CHANNEL)) {
             handleBungeeMessage(message);
             return;
@@ -121,19 +132,30 @@ public final class CoreMessagingBridge implements PluginMessageListener {
             List<String> fields = new ArrayList<>(argumentCount);
             for (int i = 0; i < argumentCount; i++) fields.add(input.readUTF());
             if (input.available() != 0) throw new IOException("Unexpected trailing VoiceNation payload bytes.");
-            Bukkit.getScheduler().runTask(plugin, () -> handleCoreMessage(connectionCarrier, command, fields));
+            if (plugin.isEnabled()) {
+                Bukkit.getScheduler().runTask(plugin, () -> {
+                    if (plugin.isEnabled() && connectionCarrier.isOnline()) {
+                        handleCoreMessage(connectionCarrier, command, fields);
+                    }
+                });
+            }
         } catch (IOException exception) {
             plugin.getLogger().log(Level.WARNING, "Received an invalid VoiceNation-Core message.", exception);
+        } catch (IllegalStateException exception) {
+            plugin.getLogger().log(Level.FINE, "Ignored a VoiceNation-Core message during plugin shutdown.", exception);
         }
     }
 
     private void sendBungee(Player player, String... values) {
+        if (!plugin.isEnabled() || !player.isOnline()) return;
         try (ByteArrayOutputStream bytes = new ByteArrayOutputStream();
              DataOutputStream output = new DataOutputStream(bytes)) {
             for (String value : values) output.writeUTF(value);
             player.sendPluginMessage(plugin, BUNGEE_CHANNEL, bytes.toByteArray());
         } catch (IOException exception) {
             plugin.getLogger().log(Level.WARNING, "Could not send proxy message.", exception);
+        } catch (IllegalArgumentException | IllegalStateException exception) {
+            plugin.getLogger().log(Level.FINE, "Could not send a proxy message after disconnect.", exception);
         }
     }
 
@@ -142,9 +164,13 @@ public final class CoreMessagingBridge implements PluginMessageListener {
             String subchannel = input.readUTF();
             if (subchannel.equals("PlayerCount")) {
                 serverCounts.put(input.readUTF(), input.readInt());
-                Bukkit.getScheduler().runTask(plugin, () -> {
-                    if (guiManager != null) guiManager.refreshLobbySelector();
-                });
+                try {
+                    Bukkit.getScheduler().runTask(plugin, () -> {
+                        if (plugin.isEnabled() && guiManager != null) guiManager.refreshLobbySelector();
+                    });
+                } catch (IllegalStateException exception) {
+                    plugin.getLogger().log(Level.FINE, "Ignored a proxy response during plugin shutdown.", exception);
+                }
             } else if (subchannel.equals("GetServers")) {
                 String[] servers = input.readUTF().split(",\\s*");
                 config.setProxyCache(List.of(servers));
@@ -156,12 +182,14 @@ public final class CoreMessagingBridge implements PluginMessageListener {
 
     public void handleCoreMessage(Player connectionCarrier, String command, List<String> fields) {
         if (command.equals("PLAYER_SERVER")) {
-            if (fields.size() >= 2) {
-                try {
-                    playerServers.put(UUID.fromString(fields.get(0)), fields.get(1));
-                } catch (IllegalArgumentException exception) {
-                    plugin.getLogger().warning("Core sent an invalid player UUID.");
-                }
+            if (fields.size() != 2 || fields.get(1).isBlank()) {
+                plugin.getLogger().warning("Core sent PLAYER_SERVER with an invalid field count or server name.");
+                return;
+            }
+            try {
+                playerServers.put(UUID.fromString(fields.get(0)), fields.get(1));
+            } catch (IllegalArgumentException exception) {
+                plugin.getLogger().warning("Core sent an invalid player UUID.");
             }
             return;
         }
@@ -174,6 +202,10 @@ public final class CoreMessagingBridge implements PluginMessageListener {
             }
             String viewerUuid = fields.get(0);
             String viewerName = fields.get(1);
+            if (!hasValidGuiPayload(command, fields.subList(2, fields.size()))) {
+                plugin.getLogger().warning("Core sent " + command + " with an invalid payload field count.");
+                return;
+            }
             Player viewer = resolveViewer(viewerUuid, viewerName);
             if (viewer == null || !viewer.isOnline()) {
                 plugin.getLogger().warning("Could not resolve online viewer for " + command + " ("
@@ -184,6 +216,56 @@ public final class CoreMessagingBridge implements PluginMessageListener {
             return;
         }
         guiManager.handleCoreMessage(connectionCarrier, command, fields);
+    }
+
+    private boolean hasValidGuiPayload(String command, List<String> fields) {
+        return switch (command) {
+            case "OPEN_PUNISH_GUI" -> validPunishGuiPayload(fields);
+            case "OPEN_REPORT_GUI" -> fields.size() == 2;
+            case "OPEN_REPORT_REVIEW_GUI" -> fields.size() == 2 && isPositiveInteger(fields.get(0));
+            case "OPEN_FRIEND_GUI" -> fields.isEmpty();
+            case "OPEN_PARTY_GUI" -> fields.stream().allMatch(this::isUuid);
+            case "PARTY_DATA_RESPONSE" -> validPartyData(fields);
+            default -> false;
+        };
+    }
+
+    private boolean validPunishGuiPayload(List<String> fields) {
+        if ((fields.size() != 2 && fields.size() != 3)
+                || (!fields.get(0).isBlank() && !isUuid(fields.get(0)))) {
+            return false;
+        }
+        return fields.size() == 2 || isPositiveInteger(fields.get(2));
+    }
+
+    private boolean validPartyData(List<String> fields) {
+        if (fields.size() != 3
+                || (!fields.get(1).equals("true") && !fields.get(1).equals("false"))
+                || (!fields.get(0).isEmpty() && !isUuid(fields.get(0)))) {
+            return false;
+        }
+        if (fields.get(2).isEmpty()) return true;
+        for (String member : fields.get(2).split(",", -1)) {
+            if (!isUuid(member)) return false;
+        }
+        return true;
+    }
+
+    private boolean isUuid(String value) {
+        try {
+            UUID.fromString(value);
+            return true;
+        } catch (IllegalArgumentException exception) {
+            return false;
+        }
+    }
+
+    private boolean isPositiveInteger(String value) {
+        try {
+            return Integer.parseInt(value) > 0;
+        } catch (NumberFormatException exception) {
+            return false;
+        }
     }
 
     private Player resolveViewer(String viewerUuid, String viewerName) {
