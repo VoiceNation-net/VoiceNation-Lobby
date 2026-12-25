@@ -1,0 +1,75 @@
+package de.voicecrack.voiceNationLobby;
+
+import de.voicecrack.voiceNationLobby.commands.HotbarCommand;
+import de.voicecrack.voiceNationLobby.commands.UuidCommand;
+import de.voicecrack.voiceNationLobby.config.LobbyConfig;
+import de.voicecrack.voiceNationLobby.database.DatabaseManager;
+import de.voicecrack.voiceNationLobby.listeners.GuiClickListener;
+import de.voicecrack.voiceNationLobby.listeners.HotbarInteractListener;
+import de.voicecrack.voiceNationLobby.listeners.LobbyMovementListener;
+import de.voicecrack.voiceNationLobby.listeners.LobbyProtectionListener;
+import de.voicecrack.voiceNationLobby.managers.CoreMessagingBridge;
+import de.voicecrack.voiceNationLobby.managers.GuiManager;
+import de.voicecrack.voiceNationLobby.managers.HotbarManager;
+import de.voicecrack.voiceNationLobby.managers.LampAnimator;
+import org.bukkit.Bukkit;
+import org.bukkit.command.PluginCommand;
+import org.bukkit.plugin.java.JavaPlugin;
+
+import java.util.Objects;
+import java.util.logging.Level;
+
+public final class VoiceNationLobby extends JavaPlugin {
+    private LobbyConfig lobbyConfig;
+    private DatabaseManager databaseManager;
+    private LampAnimator lampAnimator;
+
+    @Override
+    public void onEnable() {
+        saveDefaultConfig();
+        lobbyConfig = new LobbyConfig(this);
+        CoreMessagingBridge messaging = new CoreMessagingBridge(this, lobbyConfig);
+        databaseManager = new DatabaseManager(lobbyConfig, messaging::setPlayerServer);
+        HotbarManager hotbarManager = new HotbarManager(this, lobbyConfig, databaseManager);
+        GuiManager guiManager = new GuiManager(this, lobbyConfig, databaseManager, messaging);
+        messaging.setGuiManager(guiManager);
+        messaging.registerChannels();
+        databaseManager.seedOfflinePlayers(Bukkit.getOfflinePlayers());
+
+        LobbyMovementListener movementListener =
+                new LobbyMovementListener(this, lobbyConfig, databaseManager, hotbarManager, messaging);
+        getServer().getPluginManager().registerEvents(new LobbyProtectionListener(lobbyConfig, movementListener), this);
+        getServer().getPluginManager().registerEvents(movementListener, this);
+        getServer().getPluginManager().registerEvents(new GuiClickListener(guiManager), this);
+        getServer().getPluginManager().registerEvents(new HotbarInteractListener(hotbarManager, guiManager), this);
+
+        PluginCommand uuidCommand = Objects.requireNonNull(getCommand("uuid"), "Missing /uuid in plugin.yml");
+        UuidCommand uuidExecutor = new UuidCommand(this, lobbyConfig, databaseManager);
+        uuidCommand.setExecutor(uuidExecutor);
+        uuidCommand.setTabCompleter(uuidExecutor);
+        Objects.requireNonNull(getCommand("hotbar"), "Missing /hotbar in plugin.yml")
+                .setExecutor(new HotbarCommand(lobbyConfig, hotbarManager));
+
+        lampAnimator = new LampAnimator(this, lobbyConfig);
+        lampAnimator.start();
+        databaseManager.start().whenComplete((ignored, failure) -> {
+            if (failure != null) {
+                getLogger().log(Level.SEVERE, "Could not connect to the VoiceNation database.", failure);
+                Bukkit.getScheduler().runTask(this, () -> Bukkit.getPluginManager().disablePlugin(this));
+                return;
+            }
+            databaseManager.loadPlayerCache().exceptionally(error -> {
+                getLogger().log(Level.WARNING, "Could not preload cached player names.", error);
+                return null;
+            });
+        });
+        getLogger().info("VoiceNation-Lobby enabled.");
+    }
+
+    @Override
+    public void onDisable() {
+        if (lampAnimator != null) lampAnimator.stop();
+        if (databaseManager != null) databaseManager.close();
+        getLogger().info("VoiceNation-Lobby disabled.");
+    }
+}

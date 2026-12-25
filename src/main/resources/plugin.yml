@@ -1,0 +1,30 @@
+name: VoiceNation-Lobby
+version: '${version}'
+main: de.voicecrack.voiceNationLobby.VoiceNationLobby
+api-version: '1.21'
+load: POSTWORLD
+authors: [VoiceNation]
+description: Lobby features and cross-server menus for VoiceNation
+commands:
+  uuid:
+    description: Display a player's UUID
+    usage: /uuid <player>
+    permission: voicenation.command.uuid
+  hotbar:
+    description: Restore the lobby hotbar items
+    usage: /hotbar
+    aliases: [lobbyitems]
+    permission: voicenation.command.hotbar
+permissions:
+  voicenation.command.uuid:
+    description: Allows checking player UUIDs
+    default: op
+  voicenation.lobby.build:
+    description: Allows building and bypassing lobby protections in creative mode
+    default: op
+  voicenation.lobby.vanish.bypass:
+    description: Allows seeing players even when their visibility is set to friends or none
+    default: op
+  voicenation.command.hotbar:
+    description: Allows restoring the lobby hotbar items
+    default: op

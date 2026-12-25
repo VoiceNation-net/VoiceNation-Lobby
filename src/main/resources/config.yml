@@ -1,0 +1,59 @@
+spawn:
+  world: world
+  x: 0.5
+  y: 80.0
+  z: 0.5
+  yaw: 0.0
+  pitch: 0.0
+  void-y: 0.0
+
+database:
+  host: 172.18.0.1
+  port: 3306
+  schema: s52_voicenationNetzwerk
+  # VN_DB_USERNAME and VN_DB_PASSWORD environment variables override these values.
+  username: root
+  password: ""
+  pool-size: 10
+  connection-timeout-ms: 10000
+
+servers:
+  current-lobby: lobby
+  lobbies:
+    - lobby-1
+    - lobby-2
+
+game-modes:
+  - name: Manhunt
+    server: manhunt-1
+    material: COMPASS
+  - name: Survival
+    server: survival-1
+    material: GRASS_BLOCK
+  - name: SkyBlock
+    server: skyblock-1
+    material: OAK_SAPLING
+
+jump-pad:
+  material: LIGHT_WEIGHTED_PRESSURE_PLATE
+  forward-power: 1.15
+  up-power: 0.85
+  cooldown-ms: 800
+
+lamps:
+  enabled: true
+  step-ticks: 4
+  columns:
+    - world: world
+      start: {x: 225, y: -9, z: -161}
+      end: {x: 225, y: -14, z: -161}
+    - world: world
+      start: {x: 227, y: -9, z: -159}
+      end: {x: 227, y: -14, z: -159}
+    - world: world
+      start: {x: 225, y: -9, z: -157}
+      end: {x: 225, y: -14, z: -157}
+
+rewards:
+  commands:
+    - "give %player% emerald 1"
