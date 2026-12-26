@@ -15,6 +15,10 @@ commands:
     usage: /hotbar
     aliases: [lobbyitems]
     permission: voicenation.command.hotbar
+  interactable:
+    description: Create or remove lobby interaction markers
+    usage: /interactable <x> <y> <z> or /interactable remove
+    permission: voicenation.lobby.build
 permissions:
   voicenation.command.uuid:
     description: Allows checking player UUIDs

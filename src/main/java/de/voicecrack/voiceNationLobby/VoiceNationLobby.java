@@ -1,6 +1,7 @@
 package de.voicecrack.voiceNationLobby;
 
 import de.voicecrack.voiceNationLobby.commands.HotbarCommand;
+import de.voicecrack.voiceNationLobby.commands.InteractableCommand;
 import de.voicecrack.voiceNationLobby.commands.UuidCommand;
 import de.voicecrack.voiceNationLobby.config.LobbyConfig;
 import de.voicecrack.voiceNationLobby.database.DatabaseManager;
@@ -50,6 +51,11 @@ public final class VoiceNationLobby extends JavaPlugin {
         uuidCommand.setTabCompleter(uuidExecutor);
         Objects.requireNonNull(getCommand("hotbar"), "Missing /hotbar in plugin.yml")
                 .setExecutor(new HotbarCommand(lobbyConfig, hotbarManager));
+        PluginCommand interactableCommand = Objects.requireNonNull(
+                getCommand("interactable"), "Missing /interactable in plugin.yml");
+        InteractableCommand interactableExecutor = new InteractableCommand(lobbyConfig);
+        interactableCommand.setExecutor(interactableExecutor);
+        interactableCommand.setTabCompleter(interactableExecutor);
 
         lampAnimator = new LampAnimator(this, lobbyConfig);
         lampAnimator.start();
