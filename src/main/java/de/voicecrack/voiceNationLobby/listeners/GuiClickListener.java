@@ -27,6 +27,7 @@ public final class GuiClickListener implements Listener {
             event.setCancelled(true);
             if (event.getClickedInventory() == event.getView().getTopInventory()
                     && event.getRawSlot() == 2
+                    && event.getCurrentItem() != null
                     && event.getView() instanceof AnvilView anvilView) {
                 guiManager.handleReasonOutputClick(player, anvilView.getRenameText());
             }
@@ -37,6 +38,7 @@ public final class GuiClickListener implements Listener {
         if (event.getClickedInventory() != event.getView().getTopInventory()) return;
         int slot = event.getRawSlot();
         if (slot < 0 || slot >= event.getView().getTopInventory().getSize()) return;
+        if (event.getCurrentItem() == null) return;
         if (slot == 16 && (holder.type() == VoiceNationGuiHolder.GuiType.REPORT_REVIEW
                 || holder.type() == VoiceNationGuiHolder.GuiType.PUNISH_CATEGORIES)) {
             guiManager.handleReportDenyClick(player, holder);

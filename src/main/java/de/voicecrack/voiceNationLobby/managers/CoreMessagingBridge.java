@@ -300,13 +300,22 @@ public final class CoreMessagingBridge implements PluginMessageListener {
     }
 
     private void notifyAlreadyConnected(Player player) {
-        LobbyText.tell(player, config, "You are already connected to this server.");
-        player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_BELL, 1.0f, 1.0f);
+        notifyAfterClosingInventory(player, "You are already connected to this server.",
+                Sound.BLOCK_NOTE_BLOCK_BELL, 1.0f, 1.0f);
     }
 
     private void notifyUnavailable(Player player) {
-        LobbyText.tell(player, config, "This game mode is currently unavailable or under maintenance.");
-        player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, 1.0f, 0.7f);
+        notifyAfterClosingInventory(player, "This game mode is currently unavailable or under maintenance.",
+                Sound.BLOCK_NOTE_BLOCK_BASS, 1.0f, 0.7f);
+    }
+
+    private void notifyAfterClosingInventory(Player player, String message, Sound sound, float volume, float pitch) {
+        player.closeInventory();
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (!plugin.isEnabled() || !player.isOnline()) return;
+            LobbyText.tell(player, config, message);
+            player.playSound(player.getLocation(), sound, volume, pitch);
+        }, 2L);
     }
 
     private boolean hasValidGuiPayload(String command, List<String> fields) {
