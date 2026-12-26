@@ -55,10 +55,9 @@ public final class InteractableCommand implements CommandExecutor, TabCompleter 
             if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)) {
                 throw new NumberFormatException();
             }
-            if (isInteger(args[0]) && isInteger(args[1]) && isInteger(args[2])) {
-                x += 0.5;
-                z += 0.5;
-            }
+            x = Math.floor(x) + 0.5;
+            y = Math.floor(y) + 0.5;
+            z = Math.floor(z) + 0.5;
             Location location = new Location(player.getWorld(), x, y, z);
             Marker marker = (Marker) player.getWorld().spawnEntity(location, EntityType.MARKER);
             if (!marker.addScoreboardTag(SCOREBOARD_TAG)) {
@@ -119,15 +118,6 @@ public final class InteractableCommand implements CommandExecutor, TabCompleter 
             return offset.isEmpty() ? origin : origin + Double.parseDouble(offset);
         }
         return Double.parseDouble(input);
-    }
-
-    private static boolean isInteger(String input) {
-        try {
-            Integer.parseInt(input);
-            return true;
-        } catch (NumberFormatException exception) {
-            return false;
-        }
     }
 
     private static int targetBlock(Player player, int axis) {

@@ -40,7 +40,8 @@ public final class VoiceNationLobby extends JavaPlugin {
 
         LobbyMovementListener movementListener =
                 new LobbyMovementListener(this, lobbyConfig, databaseManager, hotbarManager, messaging);
-        getServer().getPluginManager().registerEvents(new LobbyProtectionListener(lobbyConfig, movementListener), this);
+        getServer().getPluginManager().registerEvents(
+                new LobbyProtectionListener(lobbyConfig, movementListener, hotbarManager), this);
         getServer().getPluginManager().registerEvents(movementListener, this);
         getServer().getPluginManager().registerEvents(new GuiClickListener(guiManager), this);
         getServer().getPluginManager().registerEvents(new HotbarInteractListener(hotbarManager, guiManager), this);

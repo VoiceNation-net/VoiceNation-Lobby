@@ -2,11 +2,13 @@ package de.voicecrack.voiceNationLobby.listeners;
 
 import de.voicecrack.voiceNationLobby.config.LobbyConfig;
 import de.voicecrack.voiceNationLobby.gui.VoiceNationGuiHolder;
+import de.voicecrack.voiceNationLobby.managers.HotbarManager;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Marker;
+import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -25,6 +27,7 @@ import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.hanging.HangingBreakByEntityEvent;
 import org.bukkit.event.player.PlayerArmorStandManipulateEvent;
+import org.bukkit.event.player.PlayerAnimationEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.player.PlayerInteractAtEntityEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
@@ -33,20 +36,33 @@ import org.bukkit.event.player.PlayerSwapHandItemsEvent;
 import org.bukkit.event.vehicle.VehicleDestroyEvent;
 import org.bukkit.event.weather.ThunderChangeEvent;
 import org.bukkit.event.weather.WeatherChangeEvent;
-import org.bukkit.entity.Player;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.util.RayTraceResult;
 
 public final class LobbyProtectionListener implements Listener {
     private static final String INTERACTABLE_TAG = "interactable";
+    private static final double ENTITY_MARKER_RADIUS = 0.75;
     private final LobbyConfig config;
     private final LobbyMovementListener movement;
+    private final HotbarManager hotbar;
 
-    public LobbyProtectionListener(LobbyConfig config, LobbyMovementListener movement) {
+    public LobbyProtectionListener(LobbyConfig config, LobbyMovementListener movement, HotbarManager hotbar) {
         this.config = config;
         this.movement = movement;
+        this.hotbar = hotbar;
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
+    public void onBlockBreakEarly(BlockBreakEvent event) {
+        protectBlockBreak(event);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     public void onBlockBreak(BlockBreakEvent event) {
+        protectBlockBreak(event);
+    }
+
+    private void protectBlockBreak(BlockBreakEvent event) {
         if (config.isLobby(event.getBlock().getWorld()) && !canBuild(event.getPlayer())) {
             event.setCancelled(true);
         }
@@ -79,16 +95,32 @@ public final class LobbyProtectionListener implements Listener {
         if (config.isLobby(event.getBlock().getWorld())) event.setCancelled(true);
     }
 
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
+    public void onDamageEarly(EntityDamageEvent event) {
+        protectDamage(event);
+    }
+
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     public void onDamage(EntityDamageEvent event) {
-        if (event.getCause() == EntityDamageEvent.DamageCause.KILL) return;
+        protectDamage(event);
+    }
+
+    private void protectDamage(EntityDamageEvent event) {
         if (config.isLobby(event.getEntity().getWorld())) event.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
+    public void onDamageByEntityEarly(EntityDamageByEntityEvent event) {
+        protectDamageByEntity(event);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     public void onDamageByEntity(EntityDamageByEntityEvent event) {
-        if (event.getCause() != EntityDamageEvent.DamageCause.KILL
-                && config.isLobby(event.getEntity().getWorld())) event.setCancelled(true);
+        protectDamageByEntity(event);
+    }
+
+    private void protectDamageByEntity(EntityDamageByEntityEvent event) {
+        if (config.isLobby(event.getEntity().getWorld())) event.setCancelled(true);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
@@ -106,8 +138,17 @@ public final class LobbyProtectionListener implements Listener {
         }
     }
 
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
+    public void onVehicleDestroyEarly(VehicleDestroyEvent event) {
+        protectVehicleDestroy(event);
+    }
+
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     public void onVehicleDestroy(VehicleDestroyEvent event) {
+        protectVehicleDestroy(event);
+    }
+
+    private void protectVehicleDestroy(VehicleDestroyEvent event) {
         if (config.isLobby(event.getVehicle().getWorld())
                 && (!(event.getAttacker() instanceof Player player) || !canBuild(player))) {
             event.setCancelled(true);
@@ -136,10 +177,20 @@ public final class LobbyProtectionListener implements Listener {
         }
     }
 
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
+    public void onLeftClickEarly(PlayerInteractEvent event) {
+        if (isLobbyHotbarRightClick(event)) return;
+        if ((event.getAction() == Action.LEFT_CLICK_BLOCK || event.getAction() == Action.LEFT_CLICK_AIR)
+                && config.isLobby(event.getPlayer().getWorld()) && !canBuild(event.getPlayer())) {
+            event.setCancelled(true);
+        }
+    }
+
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     public void onInteract(PlayerInteractEvent event) {
         Player player = event.getPlayer();
         if (event.getAction() == Action.RIGHT_CLICK_BLOCK && hasInteractableMarker(event.getClickedBlock())) {
+            if (isLobbyHotbarRightClick(event)) return;
             event.setCancelled(false);
             return;
         }
@@ -148,8 +199,27 @@ public final class LobbyProtectionListener implements Listener {
         event.setCancelled(true);
     }
 
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
+    public void onEntityInteractEarly(PlayerInteractEntityEvent event) {
+        protectEntityInteraction(event);
+    }
+
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     public void onEntityInteract(PlayerInteractEntityEvent event) {
+        protectEntityInteraction(event);
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
+    public void onEntityInteractAtEarly(PlayerInteractAtEntityEvent event) {
+        protectEntityInteraction(event);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
+    public void onEntityInteractAt(PlayerInteractAtEntityEvent event) {
+        protectEntityInteraction(event);
+    }
+
+    private void protectEntityInteraction(PlayerInteractEntityEvent event) {
         if (hasInteractableMarker(event.getRightClicked())) {
             event.setCancelled(false);
             return;
@@ -159,13 +229,19 @@ public final class LobbyProtectionListener implements Listener {
         }
     }
 
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
+    public void onPlayerAnimationEarly(PlayerAnimationEvent event) {
+        protectAnimation(event);
+    }
+
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
-    public void onEntityInteractAt(PlayerInteractAtEntityEvent event) {
-        if (hasInteractableMarker(event.getRightClicked())) {
-            event.setCancelled(false);
-            return;
-        }
-        if (config.isLobby(event.getPlayer().getWorld()) && !canBuild(event.getPlayer())) {
+    public void onPlayerAnimation(PlayerAnimationEvent event) {
+        protectAnimation(event);
+    }
+
+    private void protectAnimation(PlayerAnimationEvent event) {
+        Player player = event.getPlayer();
+        if (config.isLobby(player.getWorld()) && !canBuild(player) && !isInteractableLookTarget(player)) {
             event.setCancelled(true);
         }
     }
@@ -205,16 +281,31 @@ public final class LobbyProtectionListener implements Listener {
         return player.hasPermission("voicenation.lobby.build") && player.getGameMode() == GameMode.CREATIVE;
     }
 
+    private boolean isLobbyHotbarRightClick(PlayerInteractEvent event) {
+        return event.getAction().isRightClick() && event.getHand() == EquipmentSlot.HAND
+                && event.getItem() != null && hotbar.isHotbarItem(event.getItem().getType());
+    }
+
     private boolean hasInteractableMarker(Block block) {
-        return block != null && hasInteractableMarker(block.getLocation().add(0.5, 0.5, 0.5));
+        if (block == null) return false;
+        for (Marker marker : block.getWorld().getEntitiesByClass(Marker.class)) {
+            Location location = marker.getLocation();
+            if (marker.getScoreboardTags().contains(INTERACTABLE_TAG)
+                    && location.getBlockX() == block.getX()
+                    && location.getBlockY() == block.getY()
+                    && location.getBlockZ() == block.getZ()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean hasInteractableMarker(Entity entity) {
-        return hasInteractableMarker(entity.getLocation());
+        return hasInteractableMarker(entity.getLocation(), ENTITY_MARKER_RADIUS);
     }
 
-    private boolean hasInteractableMarker(Location target) {
-        double radiusSquared = 1.5 * 1.5;
+    private boolean hasInteractableMarker(Location target, double radius) {
+        double radiusSquared = radius * radius;
         for (Marker marker : target.getWorld().getEntitiesByClass(Marker.class)) {
             if (marker.getScoreboardTags().contains(INTERACTABLE_TAG)
                     && marker.getLocation().distanceSquared(target) <= radiusSquared) {
@@ -222,5 +313,15 @@ public final class LobbyProtectionListener implements Listener {
             }
         }
         return false;
+    }
+
+    private boolean isInteractableLookTarget(Player player) {
+        RayTraceResult entityTrace = player.getWorld().rayTraceEntities(
+                player.getEyeLocation(), player.getEyeLocation().getDirection(), 5.0, 0.1,
+                entity -> entity != player);
+        if (entityTrace != null && entityTrace.getHitEntity() != null) {
+            return hasInteractableMarker(entityTrace.getHitEntity());
+        }
+        return hasInteractableMarker(player.getTargetBlockExact(5));
     }
 }
