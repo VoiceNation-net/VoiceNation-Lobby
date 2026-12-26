@@ -77,20 +77,14 @@ public final class CoreMessagingBridge implements PluginMessageListener {
     }
 
     public void connect(Player player, String server) {
-        sendBungee(player, "Connect", server);
+        connectWhenAvailable(player, server);
     }
 
     public void connectWhenAvailable(Player player, String targetServer) {
         if (!plugin.isEnabled() || !player.isOnline() || targetServer == null || targetServer.isBlank()) return;
-        List<String> proxyServers = config.proxyCache();
-        if (!proxyServers.isEmpty() && proxyServers.stream()
-                .noneMatch(server -> server.equalsIgnoreCase(targetServer))) {
-            notifyUnavailable(player);
-            return;
-        }
         UUID playerId = player.getUniqueId();
         BukkitTask timeout = Bukkit.getScheduler().runTaskLater(plugin,
-                () -> completeServerCheck(playerId, targetServer, false), SERVER_CHECK_TIMEOUT_TICKS);
+                () -> completeServerCheck(playerId, targetServer, false, false), SERVER_CHECK_TIMEOUT_TICKS);
         PendingServerCheck pending = new PendingServerCheck(targetServer, timeout);
         PendingServerCheck previous = pendingServerChecks.put(playerId, pending);
         if (previous != null) previous.timeout().cancel();
@@ -271,17 +265,19 @@ public final class CoreMessagingBridge implements PluginMessageListener {
     }
 
     private void handleServerStatusResponse(Player connectionCarrier, List<String> fields) {
-        if (fields.size() != 4 || !connectionCarrier.getUniqueId().toString().equals(fields.get(0))
+        if (fields.size() != 5 || !connectionCarrier.getUniqueId().toString().equals(fields.get(0))
                 || !connectionCarrier.getName().equals(fields.get(1))
                 || fields.get(2).isBlank()
-                || (!fields.get(3).equals("true") && !fields.get(3).equals("false"))) {
+                || (!fields.get(3).equals("true") && !fields.get(3).equals("false"))
+                || (!fields.get(4).equals("true") && !fields.get(4).equals("false"))) {
             plugin.getLogger().warning("Core sent SERVER_STATUS_RESPONSE with invalid fields.");
             return;
         }
-        completeServerCheck(connectionCarrier.getUniqueId(), fields.get(2), Boolean.parseBoolean(fields.get(3)));
+        completeServerCheck(connectionCarrier.getUniqueId(), fields.get(2), Boolean.parseBoolean(fields.get(3)),
+                Boolean.parseBoolean(fields.get(4)));
     }
 
-    private void completeServerCheck(UUID playerId, String targetServer, boolean available) {
+    private void completeServerCheck(UUID playerId, String targetServer, boolean available, boolean alreadyConnected) {
         PendingServerCheck pending = pendingServerChecks.get(playerId);
         if (pending == null || !pending.targetServer().equalsIgnoreCase(targetServer)
                 || !pendingServerChecks.remove(playerId, pending)) {
@@ -290,11 +286,22 @@ public final class CoreMessagingBridge implements PluginMessageListener {
         pending.timeout().cancel();
         Player player = Bukkit.getPlayer(playerId);
         if (player == null || !player.isOnline()) return;
-        if (available) {
-            connect(player, pending.targetServer());
+        if (alreadyConnected) {
+            notifyAlreadyConnected(player);
+        } else if (available) {
+            connectToServer(player, pending.targetServer());
         } else {
             notifyUnavailable(player);
         }
+    }
+
+    private void connectToServer(Player player, String server) {
+        sendBungee(player, "Connect", server);
+    }
+
+    private void notifyAlreadyConnected(Player player) {
+        LobbyText.tell(player, config, "You are already connected to this server.");
+        player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_BELL, 1.0f, 1.0f);
     }
 
     private void notifyUnavailable(Player player) {
