@@ -24,7 +24,7 @@ permissions:
     description: Allows checking player UUIDs
     default: op
   voicenation.lobby.build:
-    description: Allows building and bypassing lobby protections in creative mode
+    description: Allows building and bypassing lobby protections
     default: op
   voicenation.lobby.vanish.bypass:
     description: Allows seeing players even when their visibility is set to friends or none

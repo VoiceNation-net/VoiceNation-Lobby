@@ -1,9 +1,9 @@
 package de.voicecrack.voiceNationLobby.listeners;
 
+import com.destroystokyo.paper.event.block.BlockDestroyEvent;
 import de.voicecrack.voiceNationLobby.config.LobbyConfig;
 import de.voicecrack.voiceNationLobby.gui.VoiceNationGuiHolder;
 import de.voicecrack.voiceNationLobby.managers.HotbarManager;
-import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Entity;
@@ -15,6 +15,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockBurnEvent;
+import org.bukkit.event.block.BlockDamageEvent;
 import org.bukkit.event.block.BlockFadeEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.block.BlockSpreadEvent;
@@ -26,6 +27,7 @@ import org.bukkit.event.entity.FoodLevelChangeEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.hanging.HangingBreakByEntityEvent;
+import org.bukkit.event.hanging.HangingBreakEvent;
 import org.bukkit.event.player.PlayerArmorStandManipulateEvent;
 import org.bukkit.event.player.PlayerAnimationEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
@@ -65,6 +67,40 @@ public final class LobbyProtectionListener implements Listener {
     private void protectBlockBreak(BlockBreakEvent event) {
         if (config.isLobby(event.getBlock().getWorld()) && !canBuild(event.getPlayer())) {
             event.setCancelled(true);
+            event.setDropItems(false);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
+    public void onBlockDamageEarly(BlockDamageEvent event) {
+        protectBlockDamage(event);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
+    public void onBlockDamage(BlockDamageEvent event) {
+        protectBlockDamage(event);
+    }
+
+    private void protectBlockDamage(BlockDamageEvent event) {
+        if (config.isLobby(event.getBlock().getWorld()) && !canBuild(event.getPlayer())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
+    public void onBlockDestroyEarly(BlockDestroyEvent event) {
+        protectBlockDestroy(event);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
+    public void onBlockDestroy(BlockDestroyEvent event) {
+        protectBlockDestroy(event);
+    }
+
+    private void protectBlockDestroy(BlockDestroyEvent event) {
+        if (config.isLobby(event.getBlock().getWorld())) {
+            event.setCancelled(true);
+            event.setWillDrop(false);
         }
     }
 
@@ -106,7 +142,10 @@ public final class LobbyProtectionListener implements Listener {
     }
 
     private void protectDamage(EntityDamageEvent event) {
-        if (config.isLobby(event.getEntity().getWorld())) event.setCancelled(true);
+        if (!config.isLobby(event.getEntity().getWorld())) return;
+        if (event instanceof EntityDamageByEntityEvent damageEvent
+                && damageEvent.getDamager() instanceof Player player && canBuild(player)) return;
+        event.setCancelled(true);
     }
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
@@ -120,7 +159,9 @@ public final class LobbyProtectionListener implements Listener {
     }
 
     private void protectDamageByEntity(EntityDamageByEntityEvent event) {
-        if (config.isLobby(event.getEntity().getWorld())) event.setCancelled(true);
+        if (!config.isLobby(event.getEntity().getWorld())) return;
+        if (event.getDamager() instanceof Player player && canBuild(player)) return;
+        event.setCancelled(true);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
@@ -132,8 +173,23 @@ public final class LobbyProtectionListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     public void onHangingBreakByEntity(HangingBreakByEntityEvent event) {
+        protectHangingBreak(event);
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
+    public void onHangingBreakEarly(HangingBreakEvent event) {
+        protectHangingBreak(event);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
+    public void onHangingBreak(HangingBreakEvent event) {
+        protectHangingBreak(event);
+    }
+
+    private void protectHangingBreak(HangingBreakEvent event) {
         if (config.isLobby(event.getEntity().getWorld())
-                && (!(event.getRemover() instanceof Player player) || !canBuild(player))) {
+                && (!(event instanceof HangingBreakByEntityEvent byEntity)
+                || !(byEntity.getRemover() instanceof Player player) || !canBuild(player))) {
             event.setCancelled(true);
         }
     }
@@ -278,7 +334,7 @@ public final class LobbyProtectionListener implements Listener {
     }
 
     private boolean canBuild(Player player) {
-        return player.hasPermission("voicenation.lobby.build") && player.getGameMode() == GameMode.CREATIVE;
+        return player.hasPermission("voicenation.lobby.build");
     }
 
     private boolean isLobbyHotbarRightClick(PlayerInteractEvent event) {

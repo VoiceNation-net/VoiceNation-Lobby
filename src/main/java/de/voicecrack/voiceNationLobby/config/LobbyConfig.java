@@ -26,6 +26,9 @@ public final class LobbyConfig {
         plugin.getConfig().addDefault("spawn.yaw", 0.0);
         plugin.getConfig().addDefault("spawn.pitch", 0.0);
         plugin.getConfig().addDefault("spawn.void-y", 0.0);
+        plugin.getConfig().addDefault("lobby-world",
+                plugin.getConfig().getString("spawn.world", "world"));
+        plugin.getConfig().addDefault("lobby-worlds", List.of());
         plugin.getConfig().addDefault("lamps.enabled", true);
         plugin.getConfig().options().copyDefaults(true);
         plugin.saveConfig();
@@ -42,7 +45,22 @@ public final class LobbyConfig {
     }
 
     public boolean isLobby(World world) {
-        return world.equals(spawnLocation().getWorld());
+        if (world == null) return false;
+        if (!Bukkit.getWorlds().isEmpty() && world.equals(Bukkit.getWorlds().get(0))) return true;
+        if (world.equals(spawnLocation().getWorld())) return true;
+        if (world.getName().equals(plugin.getConfig().getString("lobby-world", "world"))) return true;
+        return plugin.getConfig().getStringList("lobby-worlds").contains(world.getName());
+    }
+
+    public void warnIfLobbyWorldDiffersFromMainWorld() {
+        if (Bukkit.getWorlds().isEmpty()) return;
+        String configuredWorld = plugin.getConfig().getString("lobby-world", "world");
+        String mainWorld = Bukkit.getWorlds().get(0).getName();
+        if (!mainWorld.equals(configuredWorld)) {
+            plugin.getLogger().warning("Configured lobby-world '" + configuredWorld
+                    + "' differs from the loaded main world '" + mainWorld
+                    + "'. Lobby protection also covers the main world; add other lobby worlds to lobby-worlds.");
+        }
     }
 
     public String currentLobby() {

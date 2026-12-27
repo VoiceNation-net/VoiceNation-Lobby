@@ -30,6 +30,7 @@ public final class VoiceNationLobby extends JavaPlugin {
     public void onEnable() {
         saveDefaultConfig();
         lobbyConfig = new LobbyConfig(this);
+        lobbyConfig.warnIfLobbyWorldDiffersFromMainWorld();
         messaging = new CoreMessagingBridge(this, lobbyConfig);
         databaseManager = new DatabaseManager(lobbyConfig, messaging::setPlayerServer);
         HotbarManager hotbarManager = new HotbarManager(this, lobbyConfig, databaseManager);

@@ -7,6 +7,11 @@ spawn:
   pitch: 0.0
   void-y: 0.0
 
+# The primary lobby world. Protection also always covers the spawn world and loaded main world.
+lobby-world: world
+# Additional lobby worlds to protect.
+lobby-worlds: []
+
 database:
   host: 172.18.0.1
   port: 3306
