@@ -5,13 +5,17 @@ import de.voicecrack.voiceNationLobby.config.LobbyConfig;
 import de.voicecrack.voiceNationLobby.gui.VoiceNationGuiHolder;
 import de.voicecrack.voiceNationLobby.managers.HotbarManager;
 import io.papermc.paper.event.player.PrePlayerAttackEntityEvent;
+import io.papermc.paper.event.player.PlayerArmSwingEvent;
 import org.bukkit.Bukkit;
+import org.bukkit.Chunk;
 import org.bukkit.DyeColor;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
+import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Cushion;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Marker;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -27,6 +31,7 @@ import org.bukkit.event.block.BlockSpreadEvent;
 import org.bukkit.event.block.LeavesDecayEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntitySpawnEvent;
 import org.bukkit.event.entity.EntityPickupItemEvent;
 import org.bukkit.event.entity.EntityRemoveEvent;
 import org.bukkit.event.entity.FoodLevelChangeEvent;
@@ -37,14 +42,17 @@ import org.bukkit.event.hanging.HangingBreakByEntityEvent;
 import org.bukkit.event.hanging.HangingBreakEvent;
 import org.bukkit.event.player.PlayerArmorStandManipulateEvent;
 import org.bukkit.event.player.PlayerAnimationEvent;
+import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.player.PlayerInteractAtEntityEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerSwapHandItemsEvent;
+import org.bukkit.event.server.ServerCommandEvent;
 import org.bukkit.event.vehicle.VehicleDestroyEvent;
 import org.bukkit.event.weather.ThunderChangeEvent;
 import org.bukkit.event.weather.WeatherChangeEvent;
+import org.bukkit.event.world.ChunkLoadEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.util.RayTraceResult;
@@ -52,6 +60,7 @@ import org.bukkit.util.RayTraceResult;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -60,12 +69,15 @@ public final class LobbyProtectionListener implements Listener {
     private static final String INTERACTABLE_TAG = "interactable";
     private static final double ENTITY_MARKER_RADIUS = 0.75;
     private static final double CUSHION_ATTACK_RADIUS_SQUARED = 36.0;
+    private static final long RECENT_PLAYER_ACTION_MILLIS = 500L;
+    private static final long RECENT_KILL_COMMAND_MILLIS = 1_000L;
     private final JavaPlugin plugin;
     private final LobbyConfig config;
     private final LobbyMovementListener movement;
     private final HotbarManager hotbar;
-    private final Map<UUID, CushionAttack> recentCushionAttacks = new HashMap<>();
+    private final Map<UUID, RecentPlayerAction> recentPlayerActions = new HashMap<>();
     private final List<Location> suppressedCushionDropLocations = new ArrayList<>();
+    private long lastKillCommandAtMillis;
 
     public LobbyProtectionListener(JavaPlugin plugin, LobbyConfig config,
                                    LobbyMovementListener movement, HotbarManager hotbar) {
@@ -73,6 +85,37 @@ public final class LobbyProtectionListener implements Listener {
         this.config = config;
         this.movement = movement;
         this.hotbar = hotbar;
+    }
+
+    public void protectLoadedCushions() {
+        for (World world : Bukkit.getWorlds()) {
+            if (!config.isLobby(world)) continue;
+            for (Chunk chunk : world.getLoadedChunks()) {
+                protectCushions(chunk);
+            }
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
+    public void onChunkLoad(ChunkLoadEvent event) {
+        if (config.isLobby(event.getWorld())) protectCushions(event.getChunk());
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
+    public void onEntitySpawn(EntitySpawnEvent event) {
+        protectCushion(event.getEntity());
+    }
+
+    private void protectCushions(org.bukkit.Chunk chunk) {
+        for (Entity entity : chunk.getEntities()) {
+            protectCushion(entity);
+        }
+    }
+
+    private void protectCushion(Entity entity) {
+        if (entity.getType() == EntityType.CUSHION && config.isLobby(entity.getWorld())) {
+            entity.setInvulnerable(true);
+        }
     }
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
@@ -87,21 +130,20 @@ public final class LobbyProtectionListener implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = false)
     public void trackCushionAttackAtMonitor(PrePlayerAttackEntityEvent event) {
-        Entity attacked = event.getAttacked();
-        if (!(attacked instanceof Cushion) || !config.isLobby(attacked.getWorld())) return;
-        if (!event.willAttack() || event.isCancelled()) {
-            recentCushionAttacks.remove(attacked.getUniqueId());
-            return;
+        if (event.willAttack() && !event.isCancelled()) {
+            rememberPlayerAction(event.getPlayer());
         }
-        rememberCushionAttack(event.getPlayer(), attacked, canBuild(event.getPlayer()));
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = false)
+    public void onPlayerArmSwing(PlayerArmSwingEvent event) {
+        rememberPlayerAction(event.getPlayer());
     }
 
     private void protectPrePlayerAttack(PrePlayerAttackEntityEvent event) {
         Entity attacked = event.getAttacked();
         if (!config.isLobby(attacked.getWorld())) return;
-        boolean playerCanBuild = canBuild(event.getPlayer());
-        if (attacked instanceof Cushion) recentCushionAttacks.remove(attacked.getUniqueId());
-        if (!playerCanBuild) {
+        if (!canBuild(event.getPlayer())) {
             if (attacked instanceof Cushion && event.willAttack()) {
                 suppressCushionDropsAt(attacked.getLocation());
             }
@@ -109,27 +151,40 @@ public final class LobbyProtectionListener implements Listener {
         }
     }
 
-    private void rememberCushionAttack(Player player, Entity cushion, boolean canBuildAtAttack) {
-        UUID cushionId = cushion.getUniqueId();
-        CushionAttack attack = new CushionAttack(player.getUniqueId(),
-                player.getLocation().clone(), canBuildAtAttack);
-        recentCushionAttacks.put(cushionId, attack);
-        Bukkit.getScheduler().runTaskLater(plugin, () -> {
-            if (recentCushionAttacks.get(cushionId) == attack) {
-                recentCushionAttacks.remove(cushionId);
-            }
-        }, 1L);
+    private void rememberPlayerAction(Player player) {
+        long now = System.currentTimeMillis();
+        recentPlayerActions.entrySet().removeIf(entry ->
+                now - entry.getValue().timestampMillis() > RECENT_PLAYER_ACTION_MILLIS);
+        recentPlayerActions.put(player.getUniqueId(),
+                new RecentPlayerAction(player.getLocation().clone(), now));
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onPlayerKillCommand(PlayerCommandPreprocessEvent event) {
+        if (isKillCommand(event.getMessage())) lastKillCommandAtMillis = System.currentTimeMillis();
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onServerKillCommand(ServerCommandEvent event) {
+        if (isKillCommand(event.getCommand())) lastKillCommandAtMillis = System.currentTimeMillis();
+    }
+
+    private boolean isKillCommand(String command) {
+        String normalized = command.trim().toLowerCase(Locale.ROOT);
+        if (normalized.startsWith("/")) normalized = normalized.substring(1);
+        int separator = normalized.indexOf(' ');
+        String label = separator < 0 ? normalized : normalized.substring(0, separator);
+        return label.equals("kill") || label.equals("minecraft:kill");
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = false)
     public void onCushionRemove(EntityRemoveEvent event) {
         if (!(event.getEntity() instanceof Cushion cushion)) return;
-        CushionAttack recentAttack = recentCushionAttacks.remove(cushion.getUniqueId());
         if (event.getCause() != EntityRemoveEvent.Cause.DEATH
                 || !config.isLobby(cushion.getWorld())) return;
 
         Location location = cushion.getLocation().clone();
-        if (!shouldRestoreCushion(recentAttack, location)) return;
+        if (shouldAllowCushionRemoval(location)) return;
 
         CushionSnapshot snapshot = new CushionSnapshot(location, cushion.getCustomName(),
                 Set.copyOf(cushion.getScoreboardTags()), cushion.getColor());
@@ -166,15 +221,25 @@ public final class LobbyProtectionListener implements Listener {
                 () -> suppressedCushionDropLocations.remove(suppressionLocation), 1L);
     }
 
-    private boolean shouldRestoreCushion(CushionAttack attack, Location cushionLocation) {
-        if (attack == null || attack.canBuildAtAttack()
-                || !attack.playerLocation().getWorld().equals(cushionLocation.getWorld())
-                || attack.playerLocation().distanceSquared(cushionLocation) > CUSHION_ATTACK_RADIUS_SQUARED) {
-            return false;
+    private boolean shouldAllowCushionRemoval(Location cushionLocation) {
+        long now = System.currentTimeMillis();
+        if (lastKillCommandAtMillis > 0
+                && now - lastKillCommandAtMillis <= RECENT_KILL_COMMAND_MILLIS) return true;
+
+        recentPlayerActions.entrySet().removeIf(entry ->
+                now - entry.getValue().timestampMillis() > RECENT_PLAYER_ACTION_MILLIS);
+        for (Player player : cushionLocation.getWorld().getPlayers()) {
+            if (!canBuild(player)
+                    || player.getLocation().distanceSquared(cushionLocation) > CUSHION_ATTACK_RADIUS_SQUARED) {
+                continue;
+            }
+            RecentPlayerAction action = recentPlayerActions.get(player.getUniqueId());
+            if (action != null && action.location().getWorld().equals(cushionLocation.getWorld())
+                    && action.location().distanceSquared(cushionLocation) <= CUSHION_ATTACK_RADIUS_SQUARED) {
+                return true;
+            }
         }
-        Player attacker = Bukkit.getPlayer(attack.playerId());
-        return attacker != null && !canBuild(attacker)
-                && attacker.getWorld().equals(cushionLocation.getWorld());
+        return false;
     }
 
     private void restoreCushionIfRemoved(Cushion original, CushionSnapshot snapshot) {
@@ -515,7 +580,7 @@ public final class LobbyProtectionListener implements Listener {
         return hasInteractableMarker(player.getTargetBlockExact(5));
     }
 
-    private record CushionAttack(UUID playerId, Location playerLocation, boolean canBuildAtAttack) {
+    private record RecentPlayerAction(Location location, long timestampMillis) {
     }
 
     private record CushionSnapshot(Location location, String customName, Set<String> scoreboardTags,
