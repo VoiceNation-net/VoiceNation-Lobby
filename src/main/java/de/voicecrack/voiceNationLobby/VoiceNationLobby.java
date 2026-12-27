@@ -42,7 +42,7 @@ public final class VoiceNationLobby extends JavaPlugin {
         LobbyMovementListener movementListener =
                 new LobbyMovementListener(this, lobbyConfig, databaseManager, hotbarManager, messaging);
         LobbyProtectionListener protectionListener =
-                new LobbyProtectionListener(this, lobbyConfig, movementListener, hotbarManager);
+                new LobbyProtectionListener(lobbyConfig, movementListener, hotbarManager);
         getServer().getPluginManager().registerEvents(protectionListener, this);
         protectionListener.protectLoadedCushions();
         getServer().getPluginManager().registerEvents(movementListener, this);
