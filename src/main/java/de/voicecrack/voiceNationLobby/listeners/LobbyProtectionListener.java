@@ -1,7 +1,6 @@
 package de.voicecrack.voiceNationLobby.listeners;
 
 import com.destroystokyo.paper.event.block.BlockDestroyEvent;
-import com.destroystokyo.paper.event.entity.EntityRemoveFromWorldEvent;
 import de.voicecrack.voiceNationLobby.config.LobbyConfig;
 import de.voicecrack.voiceNationLobby.gui.VoiceNationGuiHolder;
 import de.voicecrack.voiceNationLobby.managers.HotbarManager;
@@ -15,8 +14,6 @@ import org.bukkit.entity.Cushion;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Marker;
 import org.bukkit.entity.Player;
-import org.bukkit.event.Cancellable;
-import org.bukkit.event.Event;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -25,7 +22,6 @@ import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockBurnEvent;
 import org.bukkit.event.block.BlockDamageEvent;
 import org.bukkit.event.block.BlockFadeEvent;
-import org.bukkit.event.block.BlockPhysicsEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.block.BlockSpreadEvent;
 import org.bukkit.event.block.LeavesDecayEvent;
@@ -50,225 +46,90 @@ import org.bukkit.event.vehicle.VehicleDestroyEvent;
 import org.bukkit.event.weather.ThunderChangeEvent;
 import org.bukkit.event.weather.WeatherChangeEvent;
 import org.bukkit.inventory.EquipmentSlot;
-import org.bukkit.plugin.RegisteredListener;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.util.RayTraceResult;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.IdentityHashMap;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.logging.Logger;
 
 public final class LobbyProtectionListener implements Listener {
     private static final String INTERACTABLE_TAG = "interactable";
     private static final double ENTITY_MARKER_RADIUS = 0.75;
-    private static final long DEBUG_DURATION_MILLIS = 30_000L;
-    private static final double DEBUG_RADIUS_SQUARED = 64.0;
     private static final double CUSHION_ATTACK_RADIUS_SQUARED = 36.0;
-    private static final long AUTHORIZED_ATTACK_WINDOW_MILLIS = 2_000L;
     private final JavaPlugin plugin;
-    private final Logger logger;
     private final LobbyConfig config;
     private final LobbyMovementListener movement;
     private final HotbarManager hotbar;
-    private final Map<UUID, Long> debugSessions = new HashMap<>();
-    private final Map<Event, DebugObservation> debugObservations = new IdentityHashMap<>();
-    private final Map<UUID, AuthorizedCushionAttack> authorizedCushionAttacks = new HashMap<>();
+    private final Map<UUID, CushionAttack> recentCushionAttacks = new HashMap<>();
     private final List<Location> suppressedCushionDropLocations = new ArrayList<>();
 
     public LobbyProtectionListener(JavaPlugin plugin, LobbyConfig config,
                                    LobbyMovementListener movement, HotbarManager hotbar) {
         this.plugin = plugin;
-        this.logger = plugin.getLogger();
         this.config = config;
         this.movement = movement;
         this.hotbar = hotbar;
     }
 
-    public void startDebug(Player player) {
-        debugSessions.put(player.getUniqueId(), System.currentTimeMillis() + DEBUG_DURATION_MILLIS);
-    }
-
-    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
-    public void tracePrePlayerAttackAtLowest(PrePlayerAttackEntityEvent event) {
-        captureDebug(event, event.getPlayer(), null, event.getAttacked(),
-                "willAttack=" + event.willAttack());
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = false)
-    public void tracePrePlayerAttackAtMonitor(PrePlayerAttackEntityEvent event) {
-        reportDebug(event, event.getPlayer(), null, event.getAttacked(),
-                "willAttack=" + event.willAttack());
-    }
-
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
     public void onPrePlayerAttackEarly(PrePlayerAttackEntityEvent event) {
-        protectPrePlayerAttack(event, false);
+        protectPrePlayerAttack(event);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     public void onPrePlayerAttack(PrePlayerAttackEntityEvent event) {
-        protectPrePlayerAttack(event, true);
+        protectPrePlayerAttack(event);
     }
 
-    private void protectPrePlayerAttack(PrePlayerAttackEntityEvent event, boolean finalPass) {
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = false)
+    public void trackCushionAttackAtMonitor(PrePlayerAttackEntityEvent event) {
+        Entity attacked = event.getAttacked();
+        if (!(attacked instanceof Cushion) || !config.isLobby(attacked.getWorld())) return;
+        if (!event.willAttack() || event.isCancelled()) {
+            recentCushionAttacks.remove(attacked.getUniqueId());
+            return;
+        }
+        rememberCushionAttack(event.getPlayer(), attacked, canBuild(event.getPlayer()));
+    }
+
+    private void protectPrePlayerAttack(PrePlayerAttackEntityEvent event) {
         Entity attacked = event.getAttacked();
         if (!config.isLobby(attacked.getWorld())) return;
-        if (!canBuild(event.getPlayer())) {
+        boolean playerCanBuild = canBuild(event.getPlayer());
+        if (attacked instanceof Cushion) recentCushionAttacks.remove(attacked.getUniqueId());
+        if (!playerCanBuild) {
             if (attacked instanceof Cushion && event.willAttack()) {
                 suppressCushionDropsAt(attacked.getLocation());
             }
-            if (attacked instanceof Cushion) authorizedCushionAttacks.remove(attacked.getUniqueId());
             event.setCancelled(true);
-            return;
         }
-        if (!(attacked instanceof Cushion)) return;
-        if (!event.willAttack() || event.isCancelled()) {
-            if (finalPass) authorizedCushionAttacks.remove(attacked.getUniqueId());
-            return;
-        }
-        authorizedCushionAttacks.put(attacked.getUniqueId(),
-                new AuthorizedCushionAttack(event.getPlayer().getUniqueId(),
-                        event.getPlayer().getLocation().clone(),
-                        System.currentTimeMillis() + AUTHORIZED_ATTACK_WINDOW_MILLIS));
     }
 
-    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
-    public void traceBlockBreakAtLowest(BlockBreakEvent event) {
-        captureDebug(event, event.getPlayer(), event.getBlock(), null, "");
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = false)
-    public void traceBlockBreakAtMonitor(BlockBreakEvent event) {
-        reportDebug(event, event.getPlayer(), event.getBlock(), null, "");
-    }
-
-    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
-    public void traceBlockDamageAtLowest(BlockDamageEvent event) {
-        captureDebug(event, event.getPlayer(), event.getBlock(), null,
-                "instaBreak=" + event.getInstaBreak());
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = false)
-    public void traceBlockDamageAtMonitor(BlockDamageEvent event) {
-        reportDebug(event, event.getPlayer(), event.getBlock(), null,
-                "instaBreak=" + event.getInstaBreak());
-    }
-
-    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
-    public void traceBlockDestroyAtLowest(BlockDestroyEvent event) {
-        captureDebug(event, null, event.getBlock(), null,
-                "newState=" + event.getNewState().getAsString());
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = false)
-    public void traceBlockDestroyAtMonitor(BlockDestroyEvent event) {
-        reportDebug(event, null, event.getBlock(), null,
-                "newState=" + event.getNewState().getAsString());
-    }
-
-    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
-    public void traceBlockPhysicsAtLowest(BlockPhysicsEvent event) {
-        captureDebug(event, null, event.getBlock(), null,
-                "changedType=" + event.getChangedType() + " changedData="
-                        + event.getChangedBlockData().getAsString());
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = false)
-    public void traceBlockPhysicsAtMonitor(BlockPhysicsEvent event) {
-        reportDebug(event, null, event.getBlock(), null,
-                "changedType=" + event.getChangedType() + " changedData="
-                        + event.getChangedBlockData().getAsString());
-    }
-
-    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
-    public void traceBlockFadeAtLowest(BlockFadeEvent event) {
-        captureDebug(event, null, event.getBlock(), null,
-                "newState=" + event.getNewState().getBlockData().getAsString());
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = false)
-    public void traceBlockFadeAtMonitor(BlockFadeEvent event) {
-        reportDebug(event, null, event.getBlock(), null,
-                "newState=" + event.getNewState().getBlockData().getAsString());
-    }
-
-    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
-    public void tracePlayerInteractAtLowest(PlayerInteractEvent event) {
-        captureDebug(event, event.getPlayer(), event.getClickedBlock(), null, "action=" + event.getAction());
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = false)
-    public void tracePlayerInteractAtMonitor(PlayerInteractEvent event) {
-        reportDebug(event, event.getPlayer(), event.getClickedBlock(), null, "action=" + event.getAction());
-    }
-
-    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
-    public void tracePlayerInteractEntityAtLowest(PlayerInteractEntityEvent event) {
-        captureDebug(event, event.getPlayer(), null, event.getRightClicked(), "");
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = false)
-    public void tracePlayerInteractEntityAtMonitor(PlayerInteractEntityEvent event) {
-        reportDebug(event, event.getPlayer(), null, event.getRightClicked(), "");
-    }
-
-    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
-    public void tracePlayerInteractAtEntityAtLowest(PlayerInteractAtEntityEvent event) {
-        captureDebug(event, event.getPlayer(), null, event.getRightClicked(), "");
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = false)
-    public void tracePlayerInteractAtEntityAtMonitor(PlayerInteractAtEntityEvent event) {
-        reportDebug(event, event.getPlayer(), null, event.getRightClicked(), "");
-    }
-
-    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
-    public void traceEntityDamageByEntityAtLowest(EntityDamageByEntityEvent event) {
-        Player attacker = event.getDamager() instanceof Player player ? player : null;
-        captureDebug(event, attacker, null, event.getEntity(), "damager=" + describeEntity(event.getDamager()));
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = false)
-    public void traceEntityDamageByEntityAtMonitor(EntityDamageByEntityEvent event) {
-        Player attacker = event.getDamager() instanceof Player player ? player : null;
-        reportDebug(event, attacker, null, event.getEntity(), "damager=" + describeEntity(event.getDamager()));
-    }
-
-    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
-    public void traceEntityRemoveAtLowest(EntityRemoveEvent event) {
-        captureDebug(event, null, null, event.getEntity(), "cause=" + event.getCause());
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = false)
-    public void traceEntityRemoveAtMonitor(EntityRemoveEvent event) {
-        reportDebug(event, null, null, event.getEntity(), "cause=" + event.getCause());
-    }
-
-    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
-    public void traceEntityRemoveFromWorldAtLowest(EntityRemoveFromWorldEvent event) {
-        captureDebug(event, null, null, event.getEntity(), "world=" + event.getWorld().getName());
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = false)
-    public void traceEntityRemoveFromWorldAtMonitor(EntityRemoveFromWorldEvent event) {
-        reportDebug(event, null, null, event.getEntity(), "world=" + event.getWorld().getName());
+    private void rememberCushionAttack(Player player, Entity cushion, boolean canBuildAtAttack) {
+        UUID cushionId = cushion.getUniqueId();
+        CushionAttack attack = new CushionAttack(player.getUniqueId(),
+                player.getLocation().clone(), canBuildAtAttack);
+        recentCushionAttacks.put(cushionId, attack);
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (recentCushionAttacks.get(cushionId) == attack) {
+                recentCushionAttacks.remove(cushionId);
+            }
+        }, 1L);
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = false)
     public void onCushionRemove(EntityRemoveEvent event) {
         if (!(event.getEntity() instanceof Cushion cushion)) return;
-        AuthorizedCushionAttack authorizedAttack = authorizedCushionAttacks.remove(cushion.getUniqueId());
+        CushionAttack recentAttack = recentCushionAttacks.remove(cushion.getUniqueId());
         if (event.getCause() != EntityRemoveEvent.Cause.DEATH
                 || !config.isLobby(cushion.getWorld())) return;
 
         Location location = cushion.getLocation().clone();
-        if (wasAuthorizedCushionAttack(authorizedAttack, location)) return;
+        if (!shouldRestoreCushion(recentAttack, location)) return;
 
         CushionSnapshot snapshot = new CushionSnapshot(location, cushion.getCustomName(),
                 Set.copyOf(cushion.getScoreboardTags()), cushion.getColor());
@@ -305,14 +166,14 @@ public final class LobbyProtectionListener implements Listener {
                 () -> suppressedCushionDropLocations.remove(suppressionLocation), 1L);
     }
 
-    private boolean wasAuthorizedCushionAttack(AuthorizedCushionAttack attack, Location cushionLocation) {
-        if (attack == null || attack.expiresAtMillis() < System.currentTimeMillis()
+    private boolean shouldRestoreCushion(CushionAttack attack, Location cushionLocation) {
+        if (attack == null || attack.canBuildAtAttack()
                 || !attack.playerLocation().getWorld().equals(cushionLocation.getWorld())
                 || attack.playerLocation().distanceSquared(cushionLocation) > CUSHION_ATTACK_RADIUS_SQUARED) {
             return false;
         }
         Player attacker = Bukkit.getPlayer(attack.playerId());
-        return attacker != null && canBuild(attacker)
+        return attacker != null && !canBuild(attacker)
                 && attacker.getWorld().equals(cushionLocation.getWorld());
     }
 
@@ -324,26 +185,6 @@ public final class LobbyProtectionListener implements Listener {
             restored.addScoreboardTag(tag);
         }
         restored.setColor(snapshot.color());
-    }
-
-    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
-    public void tracePlayerAnimationAtLowest(PlayerAnimationEvent event) {
-        captureDebug(event, event.getPlayer(), null, event.getPlayer(), "");
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = false)
-    public void tracePlayerAnimationAtMonitor(PlayerAnimationEvent event) {
-        reportDebug(event, event.getPlayer(), null, event.getPlayer(), "");
-    }
-
-    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
-    public void tracePlayerDropItemAtLowest(PlayerDropItemEvent event) {
-        captureDebug(event, event.getPlayer(), null, event.getItemDrop(), "");
-    }
-
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = false)
-    public void tracePlayerDropItemAtMonitor(PlayerDropItemEvent event) {
-        reportDebug(event, event.getPlayer(), null, event.getItemDrop(), "");
     }
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
@@ -625,97 +466,6 @@ public final class LobbyProtectionListener implements Listener {
         if (config.isLobby(event.getWorld())) event.setCancelled(true);
     }
 
-    private void captureDebug(Event event, Player directPlayer, Block block, Entity entity, String details) {
-        if (!isDebugRelevant(directPlayer, block, entity)) return;
-        String cancellation = event instanceof Cancellable cancellable
-                ? Boolean.toString(cancellable.isCancelled()) : "n/a";
-        debugObservations.put(event, new DebugObservation(cancellation, describePlayer(directPlayer),
-                describeBlock(block), describeEntity(entity), details));
-    }
-
-    private void reportDebug(Event event, Player directPlayer, Block block, Entity entity, String details) {
-        DebugObservation observation = debugObservations.remove(event);
-        if (observation == null && !isDebugRelevant(directPlayer, block, entity)) return;
-
-        String cancellation = event instanceof Cancellable cancellable
-                ? Boolean.toString(cancellable.isCancelled()) : "n/a";
-        String initialCancellation = observation == null ? "unobserved"
-                : observation.cancellationAtLowest();
-        boolean cancellationChanged = !initialCancellation.equals("unobserved")
-                && !initialCancellation.equals("n/a")
-                && !initialCancellation.equals(cancellation);
-        String listenerInfo = cancellationChanged
-                ? "lastListener=not-exposed-by-Bukkit possibleListeners=" + describeRegisteredListeners(event)
-                : "lastListener=not-identifiable";
-        logger.info("[lobbydebug] event=" + event.getClass().getName()
-                + " cancelled=" + cancellation
-                + " cancelledAtLowest=" + initialCancellation
-                + " cancellationChanged=" + cancellationChanged
-                + " " + listenerInfo
-                + " player=" + (observation == null ? describePlayer(directPlayer) : observation.player())
-                + " block=" + (observation == null ? describeBlock(block) : observation.block())
-                + " entity=" + (observation == null ? describeEntity(entity) : observation.entity())
-                + " details=" + (observation == null ? details : observation.details()));
-    }
-
-    private boolean isDebugRelevant(Player directPlayer, Block block, Entity entity) {
-        long now = System.currentTimeMillis();
-        Iterator<Map.Entry<UUID, Long>> sessions = debugSessions.entrySet().iterator();
-        while (sessions.hasNext()) {
-            Map.Entry<UUID, Long> session = sessions.next();
-            if (session.getValue() <= now) {
-                sessions.remove();
-                continue;
-            }
-            Player debugger = Bukkit.getPlayer(session.getKey());
-            if (debugger == null || !config.isLobby(debugger.getWorld())) continue;
-            if (directPlayer != null && directPlayer.getUniqueId().equals(debugger.getUniqueId())) return true;
-            if (block != null && block.getWorld().equals(debugger.getWorld())
-                    && block.getLocation().distanceSquared(debugger.getLocation()) <= DEBUG_RADIUS_SQUARED) {
-                return true;
-            }
-            if (entity != null && entity.getWorld().equals(debugger.getWorld())
-                    && entity.getLocation().distanceSquared(debugger.getLocation()) <= DEBUG_RADIUS_SQUARED) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private String describeRegisteredListeners(Event event) {
-        List<String> listeners = new ArrayList<>();
-        for (RegisteredListener registered : event.getHandlers().getRegisteredListeners()) {
-            listeners.add(registered.getPlugin().getName() + "/"
-                    + registered.getListener().getClass().getName() + "@" + registered.getPriority());
-        }
-        return listeners.toString();
-    }
-
-    private String describePlayer(Player player) {
-        if (player == null) return "n/a";
-        return player.getName() + "/" + player.getUniqueId() + "@" + describeLocation(player.getLocation());
-    }
-
-    private String describeBlock(Block block) {
-        if (block == null) return "n/a";
-        return block.getType() + " " + block.getBlockData().getAsString()
-                + "@" + describeLocation(block.getLocation());
-    }
-
-    private String describeEntity(Entity entity) {
-        if (entity == null) return "n/a";
-        String customName = entity.getCustomName();
-        if (customName == null) customName = "n/a";
-        customName = customName.replace('\n', ' ').replace('\r', ' ');
-        return entity.getType() + " tags=" + entity.getScoreboardTags()
-                + " customName=\"" + customName + "\"@" + describeLocation(entity.getLocation());
-    }
-
-    private String describeLocation(Location location) {
-        return location.getWorld().getName() + "," + location.getBlockX()
-                + "," + location.getBlockY() + "," + location.getBlockZ();
-    }
-
     private boolean canBuild(Player player) {
         return player.getGameMode() == GameMode.CREATIVE
                 && player.hasPermission("voicenation.lobby.build");
@@ -765,11 +515,7 @@ public final class LobbyProtectionListener implements Listener {
         return hasInteractableMarker(player.getTargetBlockExact(5));
     }
 
-    private record DebugObservation(String cancellationAtLowest, String player,
-                                    String block, String entity, String details) {
-    }
-
-    private record AuthorizedCushionAttack(UUID playerId, Location playerLocation, long expiresAtMillis) {
+    private record CushionAttack(UUID playerId, Location playerLocation, boolean canBuildAtAttack) {
     }
 
     private record CushionSnapshot(Location location, String customName, Set<String> scoreboardTags,

@@ -2,7 +2,6 @@ package de.voicecrack.voiceNationLobby;
 
 import de.voicecrack.voiceNationLobby.commands.HotbarCommand;
 import de.voicecrack.voiceNationLobby.commands.InteractableCommand;
-import de.voicecrack.voiceNationLobby.commands.LobbyDebugCommand;
 import de.voicecrack.voiceNationLobby.commands.UuidCommand;
 import de.voicecrack.voiceNationLobby.config.LobbyConfig;
 import de.voicecrack.voiceNationLobby.database.DatabaseManager;
@@ -60,8 +59,6 @@ public final class VoiceNationLobby extends JavaPlugin {
         InteractableCommand interactableExecutor = new InteractableCommand(lobbyConfig);
         interactableCommand.setExecutor(interactableExecutor);
         interactableCommand.setTabCompleter(interactableExecutor);
-        Objects.requireNonNull(getCommand("lobbydebug"), "Missing /lobbydebug in plugin.yml")
-                .setExecutor(new LobbyDebugCommand(lobbyConfig, protectionListener));
 
         lampAnimator = new LampAnimator(this, lobbyConfig);
         lampAnimator.start();
