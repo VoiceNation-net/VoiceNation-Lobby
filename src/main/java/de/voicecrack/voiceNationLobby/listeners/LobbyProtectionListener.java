@@ -5,10 +5,13 @@ import com.destroystokyo.paper.event.entity.EntityRemoveFromWorldEvent;
 import de.voicecrack.voiceNationLobby.config.LobbyConfig;
 import de.voicecrack.voiceNationLobby.gui.VoiceNationGuiHolder;
 import de.voicecrack.voiceNationLobby.managers.HotbarManager;
+import io.papermc.paper.event.player.PrePlayerAttackEntityEvent;
 import org.bukkit.Bukkit;
+import org.bukkit.DyeColor;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.block.Block;
+import org.bukkit.entity.Cushion;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Marker;
 import org.bukkit.entity.Player;
@@ -31,6 +34,7 @@ import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityPickupItemEvent;
 import org.bukkit.event.entity.EntityRemoveEvent;
 import org.bukkit.event.entity.FoodLevelChangeEvent;
+import org.bukkit.event.entity.ItemSpawnEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.hanging.HangingBreakByEntityEvent;
@@ -45,9 +49,9 @@ import org.bukkit.event.player.PlayerSwapHandItemsEvent;
 import org.bukkit.event.vehicle.VehicleDestroyEvent;
 import org.bukkit.event.weather.ThunderChangeEvent;
 import org.bukkit.event.weather.WeatherChangeEvent;
+import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.plugin.RegisteredListener;
 import org.bukkit.plugin.java.JavaPlugin;
-import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.util.RayTraceResult;
 
 import java.util.ArrayList;
@@ -56,6 +60,7 @@ import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.logging.Logger;
 
@@ -64,15 +69,21 @@ public final class LobbyProtectionListener implements Listener {
     private static final double ENTITY_MARKER_RADIUS = 0.75;
     private static final long DEBUG_DURATION_MILLIS = 30_000L;
     private static final double DEBUG_RADIUS_SQUARED = 64.0;
+    private static final double CUSHION_ATTACK_RADIUS_SQUARED = 36.0;
+    private static final long AUTHORIZED_ATTACK_WINDOW_MILLIS = 2_000L;
+    private final JavaPlugin plugin;
     private final Logger logger;
     private final LobbyConfig config;
     private final LobbyMovementListener movement;
     private final HotbarManager hotbar;
     private final Map<UUID, Long> debugSessions = new HashMap<>();
     private final Map<Event, DebugObservation> debugObservations = new IdentityHashMap<>();
+    private final Map<UUID, AuthorizedCushionAttack> authorizedCushionAttacks = new HashMap<>();
+    private final List<Location> suppressedCushionDropLocations = new ArrayList<>();
 
     public LobbyProtectionListener(JavaPlugin plugin, LobbyConfig config,
                                    LobbyMovementListener movement, HotbarManager hotbar) {
+        this.plugin = plugin;
         this.logger = plugin.getLogger();
         this.config = config;
         this.movement = movement;
@@ -81,6 +92,50 @@ public final class LobbyProtectionListener implements Listener {
 
     public void startDebug(Player player) {
         debugSessions.put(player.getUniqueId(), System.currentTimeMillis() + DEBUG_DURATION_MILLIS);
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
+    public void tracePrePlayerAttackAtLowest(PrePlayerAttackEntityEvent event) {
+        captureDebug(event, event.getPlayer(), null, event.getAttacked(),
+                "willAttack=" + event.willAttack());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = false)
+    public void tracePrePlayerAttackAtMonitor(PrePlayerAttackEntityEvent event) {
+        reportDebug(event, event.getPlayer(), null, event.getAttacked(),
+                "willAttack=" + event.willAttack());
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
+    public void onPrePlayerAttackEarly(PrePlayerAttackEntityEvent event) {
+        protectPrePlayerAttack(event, false);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
+    public void onPrePlayerAttack(PrePlayerAttackEntityEvent event) {
+        protectPrePlayerAttack(event, true);
+    }
+
+    private void protectPrePlayerAttack(PrePlayerAttackEntityEvent event, boolean finalPass) {
+        Entity attacked = event.getAttacked();
+        if (!config.isLobby(attacked.getWorld())) return;
+        if (!canBuild(event.getPlayer())) {
+            if (attacked instanceof Cushion && event.willAttack()) {
+                suppressCushionDropsAt(attacked.getLocation());
+            }
+            if (attacked instanceof Cushion) authorizedCushionAttacks.remove(attacked.getUniqueId());
+            event.setCancelled(true);
+            return;
+        }
+        if (!(attacked instanceof Cushion)) return;
+        if (!event.willAttack() || event.isCancelled()) {
+            if (finalPass) authorizedCushionAttacks.remove(attacked.getUniqueId());
+            return;
+        }
+        authorizedCushionAttacks.put(attacked.getUniqueId(),
+                new AuthorizedCushionAttack(event.getPlayer().getUniqueId(),
+                        event.getPlayer().getLocation().clone(),
+                        System.currentTimeMillis() + AUTHORIZED_ATTACK_WINDOW_MILLIS));
     }
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
@@ -203,6 +258,72 @@ public final class LobbyProtectionListener implements Listener {
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = false)
     public void traceEntityRemoveFromWorldAtMonitor(EntityRemoveFromWorldEvent event) {
         reportDebug(event, null, null, event.getEntity(), "world=" + event.getWorld().getName());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = false)
+    public void onCushionRemove(EntityRemoveEvent event) {
+        if (!(event.getEntity() instanceof Cushion cushion)) return;
+        AuthorizedCushionAttack authorizedAttack = authorizedCushionAttacks.remove(cushion.getUniqueId());
+        if (event.getCause() != EntityRemoveEvent.Cause.DEATH
+                || !config.isLobby(cushion.getWorld())) return;
+
+        Location location = cushion.getLocation().clone();
+        if (wasAuthorizedCushionAttack(authorizedAttack, location)) return;
+
+        CushionSnapshot snapshot = new CushionSnapshot(location, cushion.getCustomName(),
+                Set.copyOf(cushion.getScoreboardTags()), cushion.getColor());
+        suppressCushionDropsAt(location);
+        Bukkit.getScheduler().runTask(plugin, () -> restoreCushionIfRemoved(cushion, snapshot));
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
+    public void onCushionItemSpawnEarly(ItemSpawnEvent event) {
+        protectCushionItemSpawn(event);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
+    public void onCushionItemSpawn(ItemSpawnEvent event) {
+        protectCushionItemSpawn(event);
+    }
+
+    private void protectCushionItemSpawn(ItemSpawnEvent event) {
+        Location itemLocation = event.getLocation();
+        if (!config.isLobby(itemLocation.getWorld())) return;
+        for (Location cushionLocation : suppressedCushionDropLocations) {
+            if (itemLocation.getWorld().equals(cushionLocation.getWorld())
+                    && itemLocation.distanceSquared(cushionLocation) <= 1.0) {
+                event.setCancelled(true);
+                return;
+            }
+        }
+    }
+
+    private void suppressCushionDropsAt(Location location) {
+        Location suppressionLocation = location.clone();
+        suppressedCushionDropLocations.add(suppressionLocation);
+        Bukkit.getScheduler().runTaskLater(plugin,
+                () -> suppressedCushionDropLocations.remove(suppressionLocation), 1L);
+    }
+
+    private boolean wasAuthorizedCushionAttack(AuthorizedCushionAttack attack, Location cushionLocation) {
+        if (attack == null || attack.expiresAtMillis() < System.currentTimeMillis()
+                || !attack.playerLocation().getWorld().equals(cushionLocation.getWorld())
+                || attack.playerLocation().distanceSquared(cushionLocation) > CUSHION_ATTACK_RADIUS_SQUARED) {
+            return false;
+        }
+        Player attacker = Bukkit.getPlayer(attack.playerId());
+        return attacker != null && canBuild(attacker)
+                && attacker.getWorld().equals(cushionLocation.getWorld());
+    }
+
+    private void restoreCushionIfRemoved(Cushion original, CushionSnapshot snapshot) {
+        if (original.isValid()) return;
+        Cushion restored = snapshot.location().getWorld().spawn(snapshot.location(), Cushion.class);
+        restored.setCustomName(snapshot.customName());
+        for (String tag : snapshot.scoreboardTags()) {
+            restored.addScoreboardTag(tag);
+        }
+        restored.setColor(snapshot.color());
     }
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
@@ -646,5 +767,12 @@ public final class LobbyProtectionListener implements Listener {
 
     private record DebugObservation(String cancellationAtLowest, String player,
                                     String block, String entity, String details) {
+    }
+
+    private record AuthorizedCushionAttack(UUID playerId, Location playerLocation, long expiresAtMillis) {
+    }
+
+    private record CushionSnapshot(Location location, String customName, Set<String> scoreboardTags,
+                                   DyeColor color) {
     }
 }
