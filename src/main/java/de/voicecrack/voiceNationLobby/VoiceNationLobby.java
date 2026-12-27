@@ -2,6 +2,7 @@ package de.voicecrack.voiceNationLobby;
 
 import de.voicecrack.voiceNationLobby.commands.HotbarCommand;
 import de.voicecrack.voiceNationLobby.commands.InteractableCommand;
+import de.voicecrack.voiceNationLobby.commands.AdminSpectateMenuCommand;
 import de.voicecrack.voiceNationLobby.commands.UuidCommand;
 import de.voicecrack.voiceNationLobby.config.LobbyConfig;
 import de.voicecrack.voiceNationLobby.database.DatabaseManager;
@@ -10,6 +11,7 @@ import de.voicecrack.voiceNationLobby.listeners.HotbarInteractListener;
 import de.voicecrack.voiceNationLobby.listeners.LobbyMovementListener;
 import de.voicecrack.voiceNationLobby.listeners.LobbyProtectionListener;
 import de.voicecrack.voiceNationLobby.managers.CoreMessagingBridge;
+import de.voicecrack.voiceNationLobby.managers.AdminSpectateManager;
 import de.voicecrack.voiceNationLobby.managers.GuiManager;
 import de.voicecrack.voiceNationLobby.managers.HotbarManager;
 import de.voicecrack.voiceNationLobby.managers.LampAnimator;
@@ -25,6 +27,7 @@ public final class VoiceNationLobby extends JavaPlugin {
     private DatabaseManager databaseManager;
     private LampAnimator lampAnimator;
     private CoreMessagingBridge messaging;
+    private AdminSpectateManager adminSpectateManager;
 
     @Override
     public void onEnable() {
@@ -35,19 +38,25 @@ public final class VoiceNationLobby extends JavaPlugin {
         databaseManager = new DatabaseManager(lobbyConfig, messaging::setPlayerServer);
         HotbarManager hotbarManager = new HotbarManager(this, lobbyConfig, databaseManager);
         GuiManager guiManager = new GuiManager(this, lobbyConfig, databaseManager, messaging);
+        adminSpectateManager = new AdminSpectateManager(this, lobbyConfig);
+        AdminSpectateMenuCommand adminSpectateMenu =
+                new AdminSpectateMenuCommand(lobbyConfig, adminSpectateManager);
         messaging.setGuiManager(guiManager);
+        messaging.setAdminSpectateManager(adminSpectateManager);
         messaging.registerChannels();
         databaseManager.seedOfflinePlayers(Bukkit.getOfflinePlayers());
 
         LobbyMovementListener movementListener =
                 new LobbyMovementListener(this, lobbyConfig, databaseManager, hotbarManager, messaging);
         LobbyProtectionListener protectionListener =
-                new LobbyProtectionListener(lobbyConfig, movementListener, hotbarManager);
+                new LobbyProtectionListener(lobbyConfig, movementListener, hotbarManager, adminSpectateManager);
         getServer().getPluginManager().registerEvents(protectionListener, this);
         protectionListener.protectLoadedCushions();
         getServer().getPluginManager().registerEvents(movementListener, this);
-        getServer().getPluginManager().registerEvents(new GuiClickListener(guiManager), this);
-        getServer().getPluginManager().registerEvents(new HotbarInteractListener(hotbarManager, guiManager), this);
+        getServer().getPluginManager().registerEvents(new GuiClickListener(guiManager, adminSpectateMenu), this);
+        getServer().getPluginManager().registerEvents(adminSpectateManager, this);
+        getServer().getPluginManager().registerEvents(
+                new HotbarInteractListener(lobbyConfig, hotbarManager, guiManager), this);
 
         PluginCommand uuidCommand = Objects.requireNonNull(getCommand("uuid"), "Missing /uuid in plugin.yml");
         UuidCommand uuidExecutor = new UuidCommand(this, lobbyConfig, databaseManager);
@@ -60,6 +69,8 @@ public final class VoiceNationLobby extends JavaPlugin {
         InteractableCommand interactableExecutor = new InteractableCommand(lobbyConfig);
         interactableCommand.setExecutor(interactableExecutor);
         interactableCommand.setTabCompleter(interactableExecutor);
+        Objects.requireNonNull(getCommand("adminspectatemenu"), "Missing /adminspectatemenu in plugin.yml")
+                .setExecutor(adminSpectateMenu);
 
         lampAnimator = new LampAnimator(this, lobbyConfig);
         lampAnimator.start();
@@ -80,6 +91,7 @@ public final class VoiceNationLobby extends JavaPlugin {
     @Override
     public void onDisable() {
         if (messaging != null) messaging.unregisterChannels();
+        if (adminSpectateManager != null) adminSpectateManager.stopAll();
         if (lampAnimator != null) lampAnimator.stop();
         if (databaseManager != null) databaseManager.close();
         getLogger().info("VoiceNation-Lobby disabled.");

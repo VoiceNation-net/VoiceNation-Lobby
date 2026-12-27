@@ -32,6 +32,7 @@ public final class CoreMessagingBridge implements PluginMessageListener {
     private final Map<UUID, String> playerServers = new ConcurrentHashMap<>();
     private final Map<UUID, PendingServerCheck> pendingServerChecks = new ConcurrentHashMap<>();
     private GuiManager guiManager;
+    private AdminSpectateManager adminSpectateManager;
 
     public CoreMessagingBridge(JavaPlugin plugin, LobbyConfig config) {
         this.plugin = plugin;
@@ -56,6 +57,10 @@ public final class CoreMessagingBridge implements PluginMessageListener {
 
     public void setGuiManager(GuiManager guiManager) {
         this.guiManager = guiManager;
+    }
+
+    public void setAdminSpectateManager(AdminSpectateManager adminSpectateManager) {
+        this.adminSpectateManager = adminSpectateManager;
     }
 
     public void setPlayerServer(UUID player, String server) {
@@ -204,6 +209,14 @@ public final class CoreMessagingBridge implements PluginMessageListener {
     }
 
     public void handleCoreMessage(Player connectionCarrier, String command, List<String> fields) {
+        if (command.equals("ADMIN_SPECTATE_START")) {
+            handleAdminSpectateStart(fields);
+            return;
+        }
+        if (command.equals("ADMIN_SPECTATE_STOP")) {
+            handleAdminSpectateStop(fields);
+            return;
+        }
         if (command.equals("TELEPORT_SPAWN")) {
             handleSpawnTeleport(connectionCarrier, fields);
             return;
@@ -247,6 +260,36 @@ public final class CoreMessagingBridge implements PluginMessageListener {
             return;
         }
         guiManager.handleCoreMessage(connectionCarrier, command, fields);
+    }
+
+    private void handleAdminSpectateStart(List<String> fields) {
+        if (fields.size() != 2 || adminSpectateManager == null) {
+            plugin.getLogger().warning("Core sent ADMIN_SPECTATE_START with invalid fields.");
+            return;
+        }
+        try {
+            UUID adminId = UUID.fromString(fields.get(0));
+            UUID targetId = UUID.fromString(fields.get(1));
+            Player admin = Bukkit.getPlayer(adminId);
+            Player target = Bukkit.getPlayer(targetId);
+            if (admin == null || target == null || !adminSpectateManager.start(admin, target)) {
+                plugin.getLogger().warning("Could not start admin spectate for the requested players.");
+            }
+        } catch (IllegalArgumentException exception) {
+            plugin.getLogger().warning("Core sent invalid player UUIDs in ADMIN_SPECTATE_START.");
+        }
+    }
+
+    private void handleAdminSpectateStop(List<String> fields) {
+        if (fields.size() != 1 || adminSpectateManager == null) {
+            plugin.getLogger().warning("Core sent ADMIN_SPECTATE_STOP with invalid fields.");
+            return;
+        }
+        try {
+            adminSpectateManager.stop(UUID.fromString(fields.get(0)));
+        } catch (IllegalArgumentException exception) {
+            plugin.getLogger().warning("Core sent an invalid player UUID in ADMIN_SPECTATE_STOP.");
+        }
     }
 
     private void handleSpawnTeleport(Player connectionCarrier, List<String> fields) {

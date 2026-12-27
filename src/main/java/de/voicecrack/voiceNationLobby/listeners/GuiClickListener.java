@@ -1,6 +1,7 @@
 package de.voicecrack.voiceNationLobby.listeners;
 
 import de.voicecrack.voiceNationLobby.gui.VoiceNationGuiHolder;
+import de.voicecrack.voiceNationLobby.commands.AdminSpectateMenuCommand;
 import de.voicecrack.voiceNationLobby.managers.GuiManager;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -14,9 +15,11 @@ import org.bukkit.inventory.view.AnvilView;
 
 public final class GuiClickListener implements Listener {
     private final GuiManager guiManager;
+    private final AdminSpectateMenuCommand adminSpectateMenu;
 
-    public GuiClickListener(GuiManager guiManager) {
+    public GuiClickListener(GuiManager guiManager, AdminSpectateMenuCommand adminSpectateMenu) {
         this.guiManager = guiManager;
+        this.adminSpectateMenu = adminSpectateMenu;
     }
 
     @EventHandler
@@ -35,6 +38,12 @@ public final class GuiClickListener implements Listener {
         }
         if (!(event.getView().getTopInventory().getHolder() instanceof VoiceNationGuiHolder holder)) return;
         event.setCancelled(true);
+        if (holder.type() == VoiceNationGuiHolder.GuiType.ADMIN_SPECTATE) {
+            if (event.getClickedInventory() == event.getView().getTopInventory()) {
+                adminSpectateMenu.handleClick(player, event.getRawSlot());
+            }
+            return;
+        }
         if (event.getClickedInventory() != event.getView().getTopInventory()) return;
         int slot = event.getRawSlot();
         if (slot < 0 || slot >= event.getView().getTopInventory().getSize()) return;

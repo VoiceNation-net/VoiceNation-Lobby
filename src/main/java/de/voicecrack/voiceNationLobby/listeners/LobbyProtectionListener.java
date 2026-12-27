@@ -3,6 +3,7 @@ package de.voicecrack.voiceNationLobby.listeners;
 import com.destroystokyo.paper.event.block.BlockDestroyEvent;
 import de.voicecrack.voiceNationLobby.config.LobbyConfig;
 import de.voicecrack.voiceNationLobby.gui.VoiceNationGuiHolder;
+import de.voicecrack.voiceNationLobby.managers.AdminSpectateManager;
 import de.voicecrack.voiceNationLobby.managers.HotbarManager;
 import io.papermc.paper.event.player.PrePlayerAttackEntityEvent;
 import org.bukkit.Bukkit;
@@ -20,6 +21,7 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockCanBuildEvent;
 import org.bukkit.event.block.BlockBurnEvent;
 import org.bukkit.event.block.BlockDamageEvent;
 import org.bukkit.event.block.BlockFadeEvent;
@@ -42,6 +44,7 @@ import org.bukkit.event.player.PlayerInteractAtEntityEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerSwapHandItemsEvent;
+import org.bukkit.event.entity.EntityMountEvent;
 import org.bukkit.event.vehicle.VehicleDestroyEvent;
 import org.bukkit.event.weather.ThunderChangeEvent;
 import org.bukkit.event.weather.WeatherChangeEvent;
@@ -55,11 +58,14 @@ public final class LobbyProtectionListener implements Listener {
     private final LobbyConfig config;
     private final LobbyMovementListener movement;
     private final HotbarManager hotbar;
+    private final AdminSpectateManager adminSpectate;
 
-    public LobbyProtectionListener(LobbyConfig config, LobbyMovementListener movement, HotbarManager hotbar) {
+    public LobbyProtectionListener(LobbyConfig config, LobbyMovementListener movement, HotbarManager hotbar,
+                                  AdminSpectateManager adminSpectate) {
         this.config = config;
         this.movement = movement;
         this.hotbar = hotbar;
+        this.adminSpectate = adminSpectate;
     }
 
     public void protectLoadedCushions() {
@@ -105,11 +111,11 @@ public final class LobbyProtectionListener implements Listener {
 
     private void protectPrePlayerAttack(PrePlayerAttackEntityEvent event) {
         Entity attacked = event.getAttacked();
-        if (config.isLobby(attacked.getWorld())
-                && attacked.getType() != EntityType.CUSHION
-                && !canBuild(event.getPlayer())) {
-            event.setCancelled(true);
-        }
+        Player player = event.getPlayer();
+        if (!config.isLobby(attacked.getWorld()) || attacked.getType() == EntityType.CUSHION) return;
+        if (adminSpectate.isSpectating(player)) {
+            event.setCancelled(!adminSpectate.allows(player.getUniqueId(), AdminSpectateManager.Option.BREAK));
+        } else if (!canBuild(player)) event.setCancelled(true);
     }
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
@@ -123,7 +129,15 @@ public final class LobbyProtectionListener implements Listener {
     }
 
     private void protectBlockBreak(BlockBreakEvent event) {
-        if (config.isLobby(event.getBlock().getWorld()) && !canBuild(event.getPlayer())) {
+        Player player = event.getPlayer();
+        if (!config.isLobby(event.getBlock().getWorld())) return;
+        if (adminSpectate.isSpectating(player)) {
+            boolean allowed = adminSpectate.allows(player.getUniqueId(), AdminSpectateManager.Option.BREAK);
+            event.setCancelled(!allowed);
+            if (!allowed) event.setDropItems(false);
+            return;
+        }
+        if (!canBuild(player)) {
             event.setCancelled(true);
             event.setDropItems(false);
         }
@@ -140,9 +154,11 @@ public final class LobbyProtectionListener implements Listener {
     }
 
     private void protectBlockDamage(BlockDamageEvent event) {
-        if (config.isLobby(event.getBlock().getWorld()) && !canBuild(event.getPlayer())) {
-            event.setCancelled(true);
-        }
+        Player player = event.getPlayer();
+        if (!config.isLobby(event.getBlock().getWorld())) return;
+        if (adminSpectate.isSpectating(player)) {
+            event.setCancelled(!adminSpectate.allows(player.getUniqueId(), AdminSpectateManager.Option.BREAK));
+        } else if (!canBuild(player)) event.setCancelled(true);
     }
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
@@ -162,10 +178,20 @@ public final class LobbyProtectionListener implements Listener {
         }
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     public void onBlockPlace(BlockPlaceEvent event) {
-        if (config.isLobby(event.getBlock().getWorld()) && !canBuild(event.getPlayer())) {
-            event.setCancelled(true);
+        Player player = event.getPlayer();
+        if (!config.isLobby(event.getBlock().getWorld())) return;
+        if (adminSpectate.isSpectating(player)) {
+            event.setCancelled(!adminSpectate.allows(player.getUniqueId(), AdminSpectateManager.Option.BUILD));
+        } else if (!canBuild(player)) event.setCancelled(true);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
+    public void onBlockCanBuild(BlockCanBuildEvent event) {
+        if (config.isLobby(event.getBlock().getWorld()) && !event.isBuildable() && event.getBlock().isPassable()
+                && adminSpectate.hasNonCollidableAdminAt(event.getBlock(), event.getPlayer())) {
+            event.setBuildable(true);
         }
     }
 
@@ -202,7 +228,7 @@ public final class LobbyProtectionListener implements Listener {
     private void protectDamage(EntityDamageEvent event) {
         if (!config.isLobby(event.getEntity().getWorld())) return;
         if (event instanceof EntityDamageByEntityEvent damageEvent
-                && damageEvent.getDamager() instanceof Player player && canBuild(player)) return;
+                && damageEvent.getDamager() instanceof Player player && canBreak(player)) return;
         event.setCancelled(true);
     }
 
@@ -218,7 +244,7 @@ public final class LobbyProtectionListener implements Listener {
 
     private void protectDamageByEntity(EntityDamageByEntityEvent event) {
         if (!config.isLobby(event.getEntity().getWorld())) return;
-        if (event.getDamager() instanceof Player player && canBuild(player)) return;
+        if (event.getDamager() instanceof Player player && canBreak(player)) return;
         event.setCancelled(true);
     }
 
@@ -279,23 +305,30 @@ public final class LobbyProtectionListener implements Listener {
 
     @EventHandler
     public void onDrop(PlayerDropItemEvent event) {
-        if (config.isLobby(event.getPlayer().getWorld()) && !canBuild(event.getPlayer())) {
-            event.setCancelled(true);
-        }
+        Player player = event.getPlayer();
+        if (!config.isLobby(player.getWorld())) return;
+        if (adminSpectate.isSpectating(player)) {
+            event.setCancelled(!adminSpectate.allows(player.getUniqueId(), AdminSpectateManager.Option.DROP));
+        } else if (!canBuild(player)) event.setCancelled(true);
     }
 
     @EventHandler
     public void onPickup(EntityPickupItemEvent event) {
-        if (event.getEntity() instanceof Player player && config.isLobby(player.getWorld()) && !canBuild(player)) {
-            event.setCancelled(true);
-        }
+        if (!(event.getEntity() instanceof Player player) || !config.isLobby(player.getWorld())) return;
+        if (adminSpectate.isSpectating(player)) {
+            event.setCancelled(!adminSpectate.allows(player.getUniqueId(), AdminSpectateManager.Option.DROP));
+        } else if (!canBuild(player)) event.setCancelled(true);
     }
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
     public void onLeftClickEarly(PlayerInteractEvent event) {
         if (isLobbyHotbarRightClick(event)) return;
+        Player player = event.getPlayer();
         if ((event.getAction() == Action.LEFT_CLICK_BLOCK || event.getAction() == Action.LEFT_CLICK_AIR)
-                && config.isLobby(event.getPlayer().getWorld()) && !canBuild(event.getPlayer())) {
+                && config.isLobby(player.getWorld())
+                && (adminSpectate.isSpectating(player)
+                ? !adminSpectate.allows(player.getUniqueId(), AdminSpectateManager.Option.BREAK)
+                : !canBuild(player))) {
             event.setCancelled(true);
         }
     }
@@ -303,12 +336,18 @@ public final class LobbyProtectionListener implements Listener {
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     public void onInteract(PlayerInteractEvent event) {
         Player player = event.getPlayer();
+        if (event.getAction().isRightClick() && isLobbyCushionLookTarget(player)) {
+            event.setCancelled(false);
+            return;
+        }
         if (event.getAction() == Action.RIGHT_CLICK_BLOCK && hasInteractableMarker(event.getClickedBlock())) {
             if (isLobbyHotbarRightClick(event)) return;
             event.setCancelled(false);
             return;
         }
-        if (!config.isLobby(player.getWorld()) || canBuild(player)) return;
+        if (!config.isLobby(player.getWorld()) || canBuild(player)
+                || (adminSpectate.isSpectating(player)
+                && adminSpectate.allows(player.getUniqueId(), AdminSpectateManager.Option.BUILD))) return;
         if (event.getAction() == Action.PHYSICAL && movement.isJumpPad(event.getClickedBlock())) return;
         event.setCancelled(true);
     }
@@ -336,10 +375,8 @@ public final class LobbyProtectionListener implements Listener {
     private void protectEntityInteraction(PlayerInteractEntityEvent event) {
         Player player = event.getPlayer();
         Entity target = event.getRightClicked();
-        if (target.getType() == EntityType.CUSHION
-                && config.isLobby(target.getWorld())
-                && !canBuild(player)) {
-            event.setCancelled(!hasInteractableMarker(target));
+        if (target.getType() == EntityType.CUSHION && config.isLobby(target.getWorld())) {
+            event.setCancelled(false);
             return;
         }
         if (hasInteractableMarker(event.getRightClicked())) {
@@ -348,6 +385,24 @@ public final class LobbyProtectionListener implements Listener {
         }
         if (config.isLobby(player.getWorld()) && !canBuild(player)) {
             event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
+    public void onEntityMountEarly(EntityMountEvent event) {
+        protectEntityMount(event);
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
+    public void onEntityMount(EntityMountEvent event) {
+        protectEntityMount(event);
+    }
+
+    private void protectEntityMount(EntityMountEvent event) {
+        Entity mount = event.getMount();
+        if (event.getEntity() instanceof Player && mount.getType() == EntityType.CUSHION
+                && config.isLobby(mount.getWorld())) {
+            event.setCancelled(false);
         }
     }
 
@@ -404,6 +459,12 @@ public final class LobbyProtectionListener implements Listener {
                 && player.hasPermission("voicenation.lobby.build");
     }
 
+    private boolean canBreak(Player player) {
+        return adminSpectate.isSpectating(player)
+                ? adminSpectate.allows(player.getUniqueId(), AdminSpectateManager.Option.BREAK)
+                : canBuild(player);
+    }
+
     private boolean isLobbyHotbarRightClick(PlayerInteractEvent event) {
         return event.getAction().isRightClick() && event.getHand() == EquipmentSlot.HAND
                 && event.getItem() != null && hotbar.isHotbarItem(event.getItem().getType());
@@ -446,6 +507,20 @@ public final class LobbyProtectionListener implements Listener {
             return hasInteractableMarker(entityTrace.getHitEntity());
         }
         return hasInteractableMarker(player.getTargetBlockExact(5));
+    }
+
+    private boolean isLobbyCushionLookTarget(Player player) {
+        Location eyeLocation = player.getEyeLocation();
+        var direction = eyeLocation.getDirection();
+        RayTraceResult entityTrace = player.getWorld().rayTraceEntities(
+                eyeLocation, direction, 5.0, 0.1, entity -> entity != player);
+        if (entityTrace == null || entityTrace.getHitEntity() == null) return false;
+        Entity target = entityTrace.getHitEntity();
+        if (target.getType() != EntityType.CUSHION || !config.isLobby(target.getWorld())) return false;
+        RayTraceResult blockTrace = player.getWorld().rayTraceBlocks(eyeLocation, direction, 5.0);
+        return blockTrace == null
+                || eyeLocation.toVector().distanceSquared(entityTrace.getHitPosition())
+                <= eyeLocation.toVector().distanceSquared(blockTrace.getHitPosition());
     }
 
 }

@@ -19,6 +19,10 @@ commands:
     description: Create or remove lobby interaction markers
     usage: /interactable <x> <y> <z> or /interactable remove
     permission: voicenation.lobby.build
+  adminspectatemenu:
+    description: Configure admin spectate options
+    usage: /adminspectatemenu
+    permission: voicenation.staff.spectate
 permissions:
   voicenation.command.uuid:
     description: Allows checking player UUIDs
@@ -31,4 +35,7 @@ permissions:
     default: op
   voicenation.command.hotbar:
     description: Allows restoring the lobby hotbar items
+    default: op
+  voicenation.staff.spectate:
+    description: Allows using admin spectate mode and its settings
     default: op

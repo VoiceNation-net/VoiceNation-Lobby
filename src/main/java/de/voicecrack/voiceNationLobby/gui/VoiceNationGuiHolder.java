@@ -16,7 +16,8 @@ public final class VoiceNationGuiHolder implements InventoryHolder {
         REPORT_PLAYERS,
         REPORT_TYPE,
         REPORT_REVIEW,
-        PARTY
+        PARTY,
+        ADMIN_SPECTATE
     }
 
     private final GuiType type;
