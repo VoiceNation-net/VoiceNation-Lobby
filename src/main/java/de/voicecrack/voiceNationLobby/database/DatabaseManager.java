@@ -139,6 +139,27 @@ public final class DatabaseManager implements AutoCloseable {
         });
     }
 
+    public CompletableFuture<Void> backfillOfflinePlaytimes(Map<UUID, Long> playtimes) {
+        Map<UUID, Long> snapshot = Map.copyOf(playtimes);
+        if (snapshot.isEmpty()) return CompletableFuture.completedFuture(null);
+        return start().thenRunAsync(() -> {
+            try (Connection connection = source.getConnection();
+                 PreparedStatement statement = connection.prepareStatement(
+                         "UPDATE vn_players SET total_playtime_seconds="
+                                 + "GREATEST(total_playtime_seconds, ?) WHERE uuid=?")) {
+                for (Map.Entry<UUID, Long> entry : snapshot.entrySet()) {
+                    if (entry.getValue() <= 0) continue;
+                    statement.setLong(1, entry.getValue());
+                    statement.setString(2, entry.getKey().toString());
+                    statement.addBatch();
+                }
+                statement.executeBatch();
+            } catch (SQLException exception) {
+                throw new CompletionException(exception);
+            }
+        });
+    }
+
     public CompletableFuture<Void> loadPlayerCache() {
         return CompletableFuture.runAsync(() -> {
             for (Map<String, Object> row : readRows("vn_players")) {

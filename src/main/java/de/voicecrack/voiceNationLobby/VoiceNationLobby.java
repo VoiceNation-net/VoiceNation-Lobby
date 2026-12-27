@@ -17,6 +17,7 @@ import de.voicecrack.voiceNationLobby.managers.HotbarManager;
 import de.voicecrack.voiceNationLobby.managers.LampAnimator;
 import me.clip.placeholderapi.PlaceholderAPI;
 import org.bukkit.Bukkit;
+import org.bukkit.OfflinePlayer;
 import org.bukkit.Statistic;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.entity.Player;
@@ -28,7 +29,10 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 
 import java.util.Objects;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
@@ -44,6 +48,7 @@ public final class VoiceNationLobby extends JavaPlugin implements Listener {
     private AdminSpectateManager adminSpectateManager;
     private BukkitTask playtimeSyncTask;
     private final Set<CompletableFuture<Void>> pendingPlaytimeWrites = ConcurrentHashMap.newKeySet();
+    private volatile CompletableFuture<Void> offlinePlaytimeBackfill = CompletableFuture.completedFuture(null);
 
     @Override
     public void onEnable() {
@@ -61,6 +66,7 @@ public final class VoiceNationLobby extends JavaPlugin implements Listener {
         messaging.setAdminSpectateManager(adminSpectateManager);
         messaging.registerChannels();
         databaseManager.seedOfflinePlayers(Bukkit.getOfflinePlayers());
+        scheduleOfflinePlaytimeBackfill();
 
         LobbyMovementListener movementListener =
                 new LobbyMovementListener(this, lobbyConfig, databaseManager, hotbarManager, messaging);
@@ -115,7 +121,8 @@ public final class VoiceNationLobby extends JavaPlugin implements Listener {
         if (lampAnimator != null) lampAnimator.stop();
         if (playtimeSyncTask != null) playtimeSyncTask.cancel();
         try {
-            CompletableFuture.allOf(pendingPlaytimeWrites.toArray(CompletableFuture[]::new))
+            CompletableFuture.allOf(offlinePlaytimeBackfill,
+                            CompletableFuture.allOf(pendingPlaytimeWrites.toArray(CompletableFuture[]::new)))
                     .get(5, TimeUnit.SECONDS);
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
@@ -162,6 +169,25 @@ public final class VoiceNationLobby extends JavaPlugin implements Listener {
                 getLogger().log(Level.WARNING, "Could not synchronize playtime for " + player.getName() + ".", failure);
             }
         });
+    }
+
+    private void scheduleOfflinePlaytimeBackfill() {
+        getServer().getScheduler().runTaskLater(this, () -> {
+            OfflinePlayer[] knownPlayers = Bukkit.getOfflinePlayers();
+            offlinePlaytimeBackfill = CompletableFuture.supplyAsync(() -> {
+                Map<UUID, Long> playtimes = new HashMap<>();
+                for (OfflinePlayer player : knownPlayers) {
+                    long seconds = player.getStatistic(Statistic.PLAY_ONE_MINUTE) / 20L;
+                    if (seconds > 0) playtimes.put(player.getUniqueId(), seconds);
+                }
+                return playtimes;
+            }).thenCompose(databaseManager::backfillOfflinePlaytimes);
+            offlinePlaytimeBackfill.whenComplete((ignored, failure) -> {
+                if (failure != null) {
+                    getLogger().log(Level.WARNING, "Could not backfill offline playtime statistics.", failure);
+                }
+            });
+        }, 1L);
     }
 
     private void setPlayerServer(java.util.UUID playerId, String serverName) {
