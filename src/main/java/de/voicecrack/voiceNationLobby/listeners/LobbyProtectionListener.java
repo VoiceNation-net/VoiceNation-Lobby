@@ -334,11 +334,19 @@ public final class LobbyProtectionListener implements Listener {
     }
 
     private void protectEntityInteraction(PlayerInteractEntityEvent event) {
+        Player player = event.getPlayer();
+        Entity target = event.getRightClicked();
+        if (target.getType() == EntityType.CUSHION
+                && config.isLobby(target.getWorld())
+                && !canBuild(player)) {
+            event.setCancelled(!hasInteractableMarker(target));
+            return;
+        }
         if (hasInteractableMarker(event.getRightClicked())) {
             event.setCancelled(false);
             return;
         }
-        if (config.isLobby(event.getPlayer().getWorld()) && !canBuild(event.getPlayer())) {
+        if (config.isLobby(player.getWorld()) && !canBuild(player)) {
             event.setCancelled(true);
         }
     }
