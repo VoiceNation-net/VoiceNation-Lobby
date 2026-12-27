@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.ToLongFunction;
 import java.util.logging.Level;
 
 public final class CoreMessagingBridge implements PluginMessageListener {
@@ -28,15 +29,17 @@ public final class CoreMessagingBridge implements PluginMessageListener {
 
     private final JavaPlugin plugin;
     private final LobbyConfig config;
+    private final ToLongFunction<Player> playtimeProvider;
     private final Map<String, Integer> serverCounts = new ConcurrentHashMap<>();
     private final Map<UUID, String> playerServers = new ConcurrentHashMap<>();
     private final Map<UUID, PendingServerCheck> pendingServerChecks = new ConcurrentHashMap<>();
     private GuiManager guiManager;
     private AdminSpectateManager adminSpectateManager;
 
-    public CoreMessagingBridge(JavaPlugin plugin, LobbyConfig config) {
+    public CoreMessagingBridge(JavaPlugin plugin, LobbyConfig config, ToLongFunction<Player> playtimeProvider) {
         this.plugin = plugin;
         this.config = config;
+        this.playtimeProvider = playtimeProvider;
     }
 
     public void unregisterChannels() {
@@ -209,6 +212,10 @@ public final class CoreMessagingBridge implements PluginMessageListener {
     }
 
     public void handleCoreMessage(Player connectionCarrier, String command, List<String> fields) {
+        if (command.equals("PLAYTIME_REQUEST")) {
+            handlePlaytimeRequest(fields);
+            return;
+        }
         if (command.equals("ADMIN_SPECTATE_START")) {
             handleAdminSpectateStart(fields);
             return;
@@ -260,6 +267,28 @@ public final class CoreMessagingBridge implements PluginMessageListener {
             return;
         }
         guiManager.handleCoreMessage(connectionCarrier, command, fields);
+    }
+
+    private void handlePlaytimeRequest(List<String> fields) {
+        if (fields.size() != 1) {
+            plugin.getLogger().warning("Core sent PLAYTIME_REQUEST with an invalid field count.");
+            return;
+        }
+        final UUID playerId;
+        try {
+            playerId = UUID.fromString(fields.get(0));
+        } catch (IllegalArgumentException exception) {
+            plugin.getLogger().warning("Core sent PLAYTIME_REQUEST with an invalid player UUID.");
+            return;
+        }
+        Player player = Bukkit.getPlayer(playerId);
+        if (player == null || !player.isOnline()) {
+            plugin.getLogger().warning("Could not resolve the player for PLAYTIME_REQUEST.");
+            return;
+        }
+
+        long seconds = playtimeProvider.applyAsLong(player);
+        sendCore(player, "PLAYTIME_RESPONSE", playerId.toString(), Long.toString(seconds));
     }
 
     private void handleAdminSpectateStart(List<String> fields) {

@@ -4,6 +4,7 @@ import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import de.voicecrack.voiceNationLobby.config.LobbyConfig;
 import org.bukkit.OfflinePlayer;
+import org.bukkit.entity.Player;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -113,6 +114,29 @@ public final class DatabaseManager implements AutoCloseable {
 
     public void rememberPlayer(UUID uuid, String name) {
         playerCache.put(uuid, name);
+    }
+
+    public CompletableFuture<Void> savePlaytime(Player player, long playtimeSeconds) {
+        UUID uuid = player.getUniqueId();
+        String username = player.getName();
+        boolean bedrock = username.startsWith(".");
+        long lastSeen = System.currentTimeMillis();
+        return start().thenRunAsync(() -> {
+            try (Connection connection = source.getConnection();
+                 PreparedStatement statement = connection.prepareStatement(
+                         "INSERT INTO vn_players (uuid, username, is_bedrock, last_seen, total_playtime_seconds) "
+                                 + "VALUES (?, ?, ?, ?, ?) "
+                                 + "ON DUPLICATE KEY UPDATE total_playtime_seconds=VALUES(total_playtime_seconds)")) {
+                statement.setString(1, uuid.toString());
+                statement.setString(2, username);
+                statement.setBoolean(3, bedrock);
+                statement.setLong(4, lastSeen);
+                statement.setLong(5, Math.max(0, playtimeSeconds));
+                statement.executeUpdate();
+            } catch (SQLException exception) {
+                throw new CompletionException(exception);
+            }
+        });
     }
 
     public CompletableFuture<Void> loadPlayerCache() {

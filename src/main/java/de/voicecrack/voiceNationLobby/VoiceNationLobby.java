@@ -15,27 +15,43 @@ import de.voicecrack.voiceNationLobby.managers.AdminSpectateManager;
 import de.voicecrack.voiceNationLobby.managers.GuiManager;
 import de.voicecrack.voiceNationLobby.managers.HotbarManager;
 import de.voicecrack.voiceNationLobby.managers.LampAnimator;
+import me.clip.placeholderapi.PlaceholderAPI;
 import org.bukkit.Bukkit;
+import org.bukkit.Statistic;
 import org.bukkit.command.PluginCommand;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.scheduler.BukkitTask;
 
 import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 
-public final class VoiceNationLobby extends JavaPlugin {
+public final class VoiceNationLobby extends JavaPlugin implements Listener {
+    private static final long PLAYTIME_SYNC_INTERVAL_TICKS = 5 * 60 * 20L;
+
     private LobbyConfig lobbyConfig;
     private DatabaseManager databaseManager;
     private LampAnimator lampAnimator;
     private CoreMessagingBridge messaging;
     private AdminSpectateManager adminSpectateManager;
+    private BukkitTask playtimeSyncTask;
+    private final Set<CompletableFuture<Void>> pendingPlaytimeWrites = ConcurrentHashMap.newKeySet();
 
     @Override
     public void onEnable() {
         saveDefaultConfig();
         lobbyConfig = new LobbyConfig(this);
         lobbyConfig.warnIfLobbyWorldDiffersFromMainWorld();
-        messaging = new CoreMessagingBridge(this, lobbyConfig);
-        databaseManager = new DatabaseManager(lobbyConfig, messaging::setPlayerServer);
+        databaseManager = new DatabaseManager(lobbyConfig, this::setPlayerServer);
+        messaging = new CoreMessagingBridge(this, lobbyConfig, this::getPapiPlaytimeSeconds);
         HotbarManager hotbarManager = new HotbarManager(this, lobbyConfig, databaseManager);
         GuiManager guiManager = new GuiManager(this, lobbyConfig, databaseManager, messaging);
         adminSpectateManager = new AdminSpectateManager(this, lobbyConfig);
@@ -52,6 +68,7 @@ public final class VoiceNationLobby extends JavaPlugin {
                 new LobbyProtectionListener(lobbyConfig, movementListener, hotbarManager, adminSpectateManager);
         getServer().getPluginManager().registerEvents(protectionListener, this);
         protectionListener.protectLoadedCushions();
+        getServer().getPluginManager().registerEvents(this, this);
         getServer().getPluginManager().registerEvents(movementListener, this);
         getServer().getPluginManager().registerEvents(new GuiClickListener(guiManager, adminSpectateMenu), this);
         getServer().getPluginManager().registerEvents(adminSpectateManager, this);
@@ -72,6 +89,9 @@ public final class VoiceNationLobby extends JavaPlugin {
         Objects.requireNonNull(getCommand("adminspectatemenu"), "Missing /adminspectatemenu in plugin.yml")
                 .setExecutor(adminSpectateMenu);
 
+        playtimeSyncTask = getServer().getScheduler().runTaskTimer(this, () ->
+                Bukkit.getOnlinePlayers().forEach(this::synchronizePlaytime),
+                PLAYTIME_SYNC_INTERVAL_TICKS, PLAYTIME_SYNC_INTERVAL_TICKS);
         lampAnimator = new LampAnimator(this, lobbyConfig);
         lampAnimator.start();
         databaseManager.start().whenComplete((ignored, failure) -> {
@@ -93,7 +113,59 @@ public final class VoiceNationLobby extends JavaPlugin {
         if (messaging != null) messaging.unregisterChannels();
         if (adminSpectateManager != null) adminSpectateManager.stopAll();
         if (lampAnimator != null) lampAnimator.stop();
+        if (playtimeSyncTask != null) playtimeSyncTask.cancel();
+        try {
+            CompletableFuture.allOf(pendingPlaytimeWrites.toArray(CompletableFuture[]::new))
+                    .get(5, TimeUnit.SECONDS);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            getLogger().log(Level.WARNING, "Interrupted while saving pending playtime values.", exception);
+        } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException exception) {
+            getLogger().log(Level.WARNING, "Could not finish saving all pending playtime values.", exception);
+        }
         if (databaseManager != null) databaseManager.close();
         getLogger().info("VoiceNation-Lobby disabled.");
+    }
+
+    @EventHandler
+    public void onPlayerJoin(PlayerJoinEvent event) {
+        synchronizePlaytime(event.getPlayer());
+    }
+
+    @EventHandler
+    public void onPlayerQuit(PlayerQuitEvent event) {
+        synchronizePlaytime(event.getPlayer());
+    }
+
+    public long getPapiPlaytimeSeconds(Player player) {
+        if (Bukkit.getPluginManager().isPluginEnabled("PlaceholderAPI")) {
+            String value = PlaceholderAPI.setPlaceholders(player, "%player_seconds_played%");
+            if (value != null && !value.equals("%player_seconds_played%")) {
+                try {
+                    long seconds = Long.parseLong(value.trim());
+                    if (seconds >= 0) return seconds;
+                } catch (NumberFormatException ignored) {
+                    // Fall back to the same vanilla statistic used by the Player expansion.
+                }
+            }
+        }
+        return Math.max(0, player.getStatistic(Statistic.PLAY_ONE_MINUTE) / 20L);
+    }
+
+    private void synchronizePlaytime(Player player) {
+        long seconds = getPapiPlaytimeSeconds(player);
+        CompletableFuture<Void> write = databaseManager.savePlaytime(player, seconds);
+        pendingPlaytimeWrites.add(write);
+        write.whenComplete((ignored, failure) -> {
+            pendingPlaytimeWrites.remove(write);
+            if (failure != null) {
+                getLogger().log(Level.WARNING, "Could not synchronize playtime for " + player.getName() + ".", failure);
+            }
+        });
+    }
+
+    private void setPlayerServer(java.util.UUID playerId, String serverName) {
+        CoreMessagingBridge currentMessaging = messaging;
+        if (currentMessaging != null) currentMessaging.setPlayerServer(playerId, serverName);
     }
 }

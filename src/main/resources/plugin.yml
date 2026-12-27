@@ -3,6 +3,7 @@ version: '${version}'
 main: de.voicecrack.voiceNationLobby.VoiceNationLobby
 api-version: '1.21'
 load: POSTWORLD
+softdepend: [PlaceholderAPI]
 authors: [VoiceNation]
 description: Lobby features and cross-server menus for VoiceNation
 commands:

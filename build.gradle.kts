@@ -4,18 +4,20 @@ plugins {
 }
 
 group = providers.gradleProperty("group").get()
-version = "1.3.0"
+version = "1.3.1"
 
 repositories {
     mavenCentral()
     maven("https://repo.purpurmc.org/snapshots")
     maven("https://repo.papermc.io/repository/maven-public/")
     maven("https://repo.opencollab.dev/main/")
+    maven("https://repo.extendedclip.com/content/repositories/placeholderapi/")
 }
 
 dependencies {
     compileOnly("org.purpurmc.purpur:purpur-api:26.3.build.+")
     compileOnly("org.geysermc.floodgate:api:2.2.3-SNAPSHOT")
+    compileOnly("me.clip:placeholderapi:2.11.6")
 
     implementation("com.zaxxer:HikariCP:6.2.1")
     implementation("org.mariadb.jdbc:mariadb-java-client:3.5.1")
