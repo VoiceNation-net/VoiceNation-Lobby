@@ -2,6 +2,7 @@ package de.voicecrack.voiceNationLobby;
 
 import de.voicecrack.voiceNationLobby.commands.HotbarCommand;
 import de.voicecrack.voiceNationLobby.commands.InteractableCommand;
+import de.voicecrack.voiceNationLobby.commands.LobbyDebugCommand;
 import de.voicecrack.voiceNationLobby.commands.UuidCommand;
 import de.voicecrack.voiceNationLobby.config.LobbyConfig;
 import de.voicecrack.voiceNationLobby.database.DatabaseManager;
@@ -41,8 +42,9 @@ public final class VoiceNationLobby extends JavaPlugin {
 
         LobbyMovementListener movementListener =
                 new LobbyMovementListener(this, lobbyConfig, databaseManager, hotbarManager, messaging);
-        getServer().getPluginManager().registerEvents(
-                new LobbyProtectionListener(lobbyConfig, movementListener, hotbarManager), this);
+        LobbyProtectionListener protectionListener =
+                new LobbyProtectionListener(this, lobbyConfig, movementListener, hotbarManager);
+        getServer().getPluginManager().registerEvents(protectionListener, this);
         getServer().getPluginManager().registerEvents(movementListener, this);
         getServer().getPluginManager().registerEvents(new GuiClickListener(guiManager), this);
         getServer().getPluginManager().registerEvents(new HotbarInteractListener(hotbarManager, guiManager), this);
@@ -58,6 +60,8 @@ public final class VoiceNationLobby extends JavaPlugin {
         InteractableCommand interactableExecutor = new InteractableCommand(lobbyConfig);
         interactableCommand.setExecutor(interactableExecutor);
         interactableCommand.setTabCompleter(interactableExecutor);
+        Objects.requireNonNull(getCommand("lobbydebug"), "Missing /lobbydebug in plugin.yml")
+                .setExecutor(new LobbyDebugCommand(lobbyConfig, protectionListener));
 
         lampAnimator = new LampAnimator(this, lobbyConfig);
         lampAnimator.start();

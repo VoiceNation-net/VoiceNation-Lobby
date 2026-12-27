@@ -1,14 +1,19 @@
 package de.voicecrack.voiceNationLobby.listeners;
 
 import com.destroystokyo.paper.event.block.BlockDestroyEvent;
+import com.destroystokyo.paper.event.entity.EntityRemoveFromWorldEvent;
 import de.voicecrack.voiceNationLobby.config.LobbyConfig;
 import de.voicecrack.voiceNationLobby.gui.VoiceNationGuiHolder;
 import de.voicecrack.voiceNationLobby.managers.HotbarManager;
+import org.bukkit.Bukkit;
+import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Marker;
 import org.bukkit.entity.Player;
+import org.bukkit.event.Cancellable;
+import org.bukkit.event.Event;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
@@ -17,12 +22,14 @@ import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockBurnEvent;
 import org.bukkit.event.block.BlockDamageEvent;
 import org.bukkit.event.block.BlockFadeEvent;
+import org.bukkit.event.block.BlockPhysicsEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.block.BlockSpreadEvent;
 import org.bukkit.event.block.LeavesDecayEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityPickupItemEvent;
+import org.bukkit.event.entity.EntityRemoveEvent;
 import org.bukkit.event.entity.FoodLevelChangeEvent;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
@@ -38,20 +45,184 @@ import org.bukkit.event.player.PlayerSwapHandItemsEvent;
 import org.bukkit.event.vehicle.VehicleDestroyEvent;
 import org.bukkit.event.weather.ThunderChangeEvent;
 import org.bukkit.event.weather.WeatherChangeEvent;
+import org.bukkit.plugin.RegisteredListener;
+import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.util.RayTraceResult;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.logging.Logger;
 
 public final class LobbyProtectionListener implements Listener {
     private static final String INTERACTABLE_TAG = "interactable";
     private static final double ENTITY_MARKER_RADIUS = 0.75;
+    private static final long DEBUG_DURATION_MILLIS = 30_000L;
+    private static final double DEBUG_RADIUS_SQUARED = 64.0;
+    private final Logger logger;
     private final LobbyConfig config;
     private final LobbyMovementListener movement;
     private final HotbarManager hotbar;
+    private final Map<UUID, Long> debugSessions = new HashMap<>();
+    private final Map<Event, DebugObservation> debugObservations = new IdentityHashMap<>();
 
-    public LobbyProtectionListener(LobbyConfig config, LobbyMovementListener movement, HotbarManager hotbar) {
+    public LobbyProtectionListener(JavaPlugin plugin, LobbyConfig config,
+                                   LobbyMovementListener movement, HotbarManager hotbar) {
+        this.logger = plugin.getLogger();
         this.config = config;
         this.movement = movement;
         this.hotbar = hotbar;
+    }
+
+    public void startDebug(Player player) {
+        debugSessions.put(player.getUniqueId(), System.currentTimeMillis() + DEBUG_DURATION_MILLIS);
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
+    public void traceBlockBreakAtLowest(BlockBreakEvent event) {
+        captureDebug(event, event.getPlayer(), event.getBlock(), null, "");
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = false)
+    public void traceBlockBreakAtMonitor(BlockBreakEvent event) {
+        reportDebug(event, event.getPlayer(), event.getBlock(), null, "");
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
+    public void traceBlockDamageAtLowest(BlockDamageEvent event) {
+        captureDebug(event, event.getPlayer(), event.getBlock(), null,
+                "instaBreak=" + event.getInstaBreak());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = false)
+    public void traceBlockDamageAtMonitor(BlockDamageEvent event) {
+        reportDebug(event, event.getPlayer(), event.getBlock(), null,
+                "instaBreak=" + event.getInstaBreak());
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
+    public void traceBlockDestroyAtLowest(BlockDestroyEvent event) {
+        captureDebug(event, null, event.getBlock(), null,
+                "newState=" + event.getNewState().getAsString());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = false)
+    public void traceBlockDestroyAtMonitor(BlockDestroyEvent event) {
+        reportDebug(event, null, event.getBlock(), null,
+                "newState=" + event.getNewState().getAsString());
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
+    public void traceBlockPhysicsAtLowest(BlockPhysicsEvent event) {
+        captureDebug(event, null, event.getBlock(), null,
+                "changedType=" + event.getChangedType() + " changedData="
+                        + event.getChangedBlockData().getAsString());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = false)
+    public void traceBlockPhysicsAtMonitor(BlockPhysicsEvent event) {
+        reportDebug(event, null, event.getBlock(), null,
+                "changedType=" + event.getChangedType() + " changedData="
+                        + event.getChangedBlockData().getAsString());
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
+    public void traceBlockFadeAtLowest(BlockFadeEvent event) {
+        captureDebug(event, null, event.getBlock(), null,
+                "newState=" + event.getNewState().getBlockData().getAsString());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = false)
+    public void traceBlockFadeAtMonitor(BlockFadeEvent event) {
+        reportDebug(event, null, event.getBlock(), null,
+                "newState=" + event.getNewState().getBlockData().getAsString());
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
+    public void tracePlayerInteractAtLowest(PlayerInteractEvent event) {
+        captureDebug(event, event.getPlayer(), event.getClickedBlock(), null, "action=" + event.getAction());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = false)
+    public void tracePlayerInteractAtMonitor(PlayerInteractEvent event) {
+        reportDebug(event, event.getPlayer(), event.getClickedBlock(), null, "action=" + event.getAction());
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
+    public void tracePlayerInteractEntityAtLowest(PlayerInteractEntityEvent event) {
+        captureDebug(event, event.getPlayer(), null, event.getRightClicked(), "");
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = false)
+    public void tracePlayerInteractEntityAtMonitor(PlayerInteractEntityEvent event) {
+        reportDebug(event, event.getPlayer(), null, event.getRightClicked(), "");
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
+    public void tracePlayerInteractAtEntityAtLowest(PlayerInteractAtEntityEvent event) {
+        captureDebug(event, event.getPlayer(), null, event.getRightClicked(), "");
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = false)
+    public void tracePlayerInteractAtEntityAtMonitor(PlayerInteractAtEntityEvent event) {
+        reportDebug(event, event.getPlayer(), null, event.getRightClicked(), "");
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
+    public void traceEntityDamageByEntityAtLowest(EntityDamageByEntityEvent event) {
+        Player attacker = event.getDamager() instanceof Player player ? player : null;
+        captureDebug(event, attacker, null, event.getEntity(), "damager=" + describeEntity(event.getDamager()));
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = false)
+    public void traceEntityDamageByEntityAtMonitor(EntityDamageByEntityEvent event) {
+        Player attacker = event.getDamager() instanceof Player player ? player : null;
+        reportDebug(event, attacker, null, event.getEntity(), "damager=" + describeEntity(event.getDamager()));
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
+    public void traceEntityRemoveAtLowest(EntityRemoveEvent event) {
+        captureDebug(event, null, null, event.getEntity(), "cause=" + event.getCause());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = false)
+    public void traceEntityRemoveAtMonitor(EntityRemoveEvent event) {
+        reportDebug(event, null, null, event.getEntity(), "cause=" + event.getCause());
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
+    public void traceEntityRemoveFromWorldAtLowest(EntityRemoveFromWorldEvent event) {
+        captureDebug(event, null, null, event.getEntity(), "world=" + event.getWorld().getName());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = false)
+    public void traceEntityRemoveFromWorldAtMonitor(EntityRemoveFromWorldEvent event) {
+        reportDebug(event, null, null, event.getEntity(), "world=" + event.getWorld().getName());
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
+    public void tracePlayerAnimationAtLowest(PlayerAnimationEvent event) {
+        captureDebug(event, event.getPlayer(), null, event.getPlayer(), "");
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = false)
+    public void tracePlayerAnimationAtMonitor(PlayerAnimationEvent event) {
+        reportDebug(event, event.getPlayer(), null, event.getPlayer(), "");
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
+    public void tracePlayerDropItemAtLowest(PlayerDropItemEvent event) {
+        captureDebug(event, event.getPlayer(), null, event.getItemDrop(), "");
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = false)
+    public void tracePlayerDropItemAtMonitor(PlayerDropItemEvent event) {
+        reportDebug(event, event.getPlayer(), null, event.getItemDrop(), "");
     }
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
@@ -333,8 +504,100 @@ public final class LobbyProtectionListener implements Listener {
         if (config.isLobby(event.getWorld())) event.setCancelled(true);
     }
 
+    private void captureDebug(Event event, Player directPlayer, Block block, Entity entity, String details) {
+        if (!isDebugRelevant(directPlayer, block, entity)) return;
+        String cancellation = event instanceof Cancellable cancellable
+                ? Boolean.toString(cancellable.isCancelled()) : "n/a";
+        debugObservations.put(event, new DebugObservation(cancellation, describePlayer(directPlayer),
+                describeBlock(block), describeEntity(entity), details));
+    }
+
+    private void reportDebug(Event event, Player directPlayer, Block block, Entity entity, String details) {
+        DebugObservation observation = debugObservations.remove(event);
+        if (observation == null && !isDebugRelevant(directPlayer, block, entity)) return;
+
+        String cancellation = event instanceof Cancellable cancellable
+                ? Boolean.toString(cancellable.isCancelled()) : "n/a";
+        String initialCancellation = observation == null ? "unobserved"
+                : observation.cancellationAtLowest();
+        boolean cancellationChanged = !initialCancellation.equals("unobserved")
+                && !initialCancellation.equals("n/a")
+                && !initialCancellation.equals(cancellation);
+        String listenerInfo = cancellationChanged
+                ? "lastListener=not-exposed-by-Bukkit possibleListeners=" + describeRegisteredListeners(event)
+                : "lastListener=not-identifiable";
+        logger.info("[lobbydebug] event=" + event.getClass().getName()
+                + " cancelled=" + cancellation
+                + " cancelledAtLowest=" + initialCancellation
+                + " cancellationChanged=" + cancellationChanged
+                + " " + listenerInfo
+                + " player=" + (observation == null ? describePlayer(directPlayer) : observation.player())
+                + " block=" + (observation == null ? describeBlock(block) : observation.block())
+                + " entity=" + (observation == null ? describeEntity(entity) : observation.entity())
+                + " details=" + (observation == null ? details : observation.details()));
+    }
+
+    private boolean isDebugRelevant(Player directPlayer, Block block, Entity entity) {
+        long now = System.currentTimeMillis();
+        Iterator<Map.Entry<UUID, Long>> sessions = debugSessions.entrySet().iterator();
+        while (sessions.hasNext()) {
+            Map.Entry<UUID, Long> session = sessions.next();
+            if (session.getValue() <= now) {
+                sessions.remove();
+                continue;
+            }
+            Player debugger = Bukkit.getPlayer(session.getKey());
+            if (debugger == null || !config.isLobby(debugger.getWorld())) continue;
+            if (directPlayer != null && directPlayer.getUniqueId().equals(debugger.getUniqueId())) return true;
+            if (block != null && block.getWorld().equals(debugger.getWorld())
+                    && block.getLocation().distanceSquared(debugger.getLocation()) <= DEBUG_RADIUS_SQUARED) {
+                return true;
+            }
+            if (entity != null && entity.getWorld().equals(debugger.getWorld())
+                    && entity.getLocation().distanceSquared(debugger.getLocation()) <= DEBUG_RADIUS_SQUARED) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private String describeRegisteredListeners(Event event) {
+        List<String> listeners = new ArrayList<>();
+        for (RegisteredListener registered : event.getHandlers().getRegisteredListeners()) {
+            listeners.add(registered.getPlugin().getName() + "/"
+                    + registered.getListener().getClass().getName() + "@" + registered.getPriority());
+        }
+        return listeners.toString();
+    }
+
+    private String describePlayer(Player player) {
+        if (player == null) return "n/a";
+        return player.getName() + "/" + player.getUniqueId() + "@" + describeLocation(player.getLocation());
+    }
+
+    private String describeBlock(Block block) {
+        if (block == null) return "n/a";
+        return block.getType() + " " + block.getBlockData().getAsString()
+                + "@" + describeLocation(block.getLocation());
+    }
+
+    private String describeEntity(Entity entity) {
+        if (entity == null) return "n/a";
+        String customName = entity.getCustomName();
+        if (customName == null) customName = "n/a";
+        customName = customName.replace('\n', ' ').replace('\r', ' ');
+        return entity.getType() + " tags=" + entity.getScoreboardTags()
+                + " customName=\"" + customName + "\"@" + describeLocation(entity.getLocation());
+    }
+
+    private String describeLocation(Location location) {
+        return location.getWorld().getName() + "," + location.getBlockX()
+                + "," + location.getBlockY() + "," + location.getBlockZ();
+    }
+
     private boolean canBuild(Player player) {
-        return player.hasPermission("voicenation.lobby.build");
+        return player.getGameMode() == GameMode.CREATIVE
+                && player.hasPermission("voicenation.lobby.build");
     }
 
     private boolean isLobbyHotbarRightClick(PlayerInteractEvent event) {
@@ -379,5 +642,9 @@ public final class LobbyProtectionListener implements Listener {
             return hasInteractableMarker(entityTrace.getHitEntity());
         }
         return hasInteractableMarker(player.getTargetBlockExact(5));
+    }
+
+    private record DebugObservation(String cancellationAtLowest, String player,
+                                    String block, String entity, String details) {
     }
 }

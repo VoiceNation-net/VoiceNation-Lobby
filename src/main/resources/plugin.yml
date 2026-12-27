@@ -19,6 +19,10 @@ commands:
     description: Create or remove lobby interaction markers
     usage: /interactable <x> <y> <z> or /interactable remove
     permission: voicenation.lobby.build
+  lobbydebug:
+    description: Trace lobby block and entity events near you for 30 seconds
+    usage: /lobbydebug
+    permission: voicenation.lobby.build
 permissions:
   voicenation.command.uuid:
     description: Allows checking player UUIDs
