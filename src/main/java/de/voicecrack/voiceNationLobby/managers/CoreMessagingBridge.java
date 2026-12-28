@@ -35,6 +35,7 @@ public final class CoreMessagingBridge implements PluginMessageListener {
     private final Map<UUID, PendingServerCheck> pendingServerChecks = new ConcurrentHashMap<>();
     private GuiManager guiManager;
     private AdminSpectateManager adminSpectateManager;
+    private Runnable playerCountUpdateListener = () -> { };
 
     public CoreMessagingBridge(JavaPlugin plugin, LobbyConfig config, ToLongFunction<Player> playtimeProvider) {
         this.plugin = plugin;
@@ -64,6 +65,10 @@ public final class CoreMessagingBridge implements PluginMessageListener {
 
     public void setAdminSpectateManager(AdminSpectateManager adminSpectateManager) {
         this.adminSpectateManager = adminSpectateManager;
+    }
+
+    public void setPlayerCountUpdateListener(Runnable listener) {
+        playerCountUpdateListener = listener == null ? () -> { } : listener;
     }
 
     public void setPlayerServer(UUID player, String server) {
@@ -192,6 +197,7 @@ public final class CoreMessagingBridge implements PluginMessageListener {
             String subchannel = input.readUTF();
             if (subchannel.equals("PlayerCount")) {
                 serverCounts.put(input.readUTF(), input.readInt());
+                playerCountUpdateListener.run();
                 try {
                     Bukkit.getScheduler().runTask(plugin, () -> {
                         if (plugin.isEnabled() && guiManager != null) guiManager.refreshLobbySelector();

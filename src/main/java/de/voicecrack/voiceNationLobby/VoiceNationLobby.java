@@ -3,10 +3,17 @@ package de.voicecrack.voiceNationLobby;
 import de.voicecrack.voiceNationLobby.commands.HotbarCommand;
 import de.voicecrack.voiceNationLobby.commands.InteractableCommand;
 import de.voicecrack.voiceNationLobby.commands.AdminSpectateMenuCommand;
+import de.voicecrack.voiceNationLobby.commands.ListHologramsCommand;
+import de.voicecrack.voiceNationLobby.commands.ListNpcsCommand;
+import de.voicecrack.voiceNationLobby.commands.RemoveHologramCommand;
+import de.voicecrack.voiceNationLobby.commands.RemoveNpcCommand;
+import de.voicecrack.voiceNationLobby.commands.SpawnHologramCommand;
+import de.voicecrack.voiceNationLobby.commands.SpawnNpcCommand;
 import de.voicecrack.voiceNationLobby.commands.UuidCommand;
 import de.voicecrack.voiceNationLobby.config.LobbyConfig;
 import de.voicecrack.voiceNationLobby.database.DatabaseManager;
 import de.voicecrack.voiceNationLobby.listeners.GuiClickListener;
+import de.voicecrack.voiceNationLobby.listeners.AdminClientHelper;
 import de.voicecrack.voiceNationLobby.listeners.HotbarInteractListener;
 import de.voicecrack.voiceNationLobby.listeners.LobbyMovementListener;
 import de.voicecrack.voiceNationLobby.listeners.LobbyProtectionListener;
@@ -14,6 +21,8 @@ import de.voicecrack.voiceNationLobby.managers.CoreMessagingBridge;
 import de.voicecrack.voiceNationLobby.managers.AdminSpectateManager;
 import de.voicecrack.voiceNationLobby.managers.GuiManager;
 import de.voicecrack.voiceNationLobby.managers.HotbarManager;
+import de.voicecrack.voiceNationLobby.managers.HologramManager;
+import de.voicecrack.voiceNationLobby.managers.NpcManager;
 import de.voicecrack.voiceNationLobby.managers.LampAnimator;
 import me.clip.placeholderapi.PlaceholderAPI;
 import org.bukkit.Bukkit;
@@ -46,6 +55,8 @@ public final class VoiceNationLobby extends JavaPlugin implements Listener {
     private LampAnimator lampAnimator;
     private CoreMessagingBridge messaging;
     private AdminSpectateManager adminSpectateManager;
+    private NpcManager npcManager;
+    private HologramManager hologramManager;
     private BukkitTask playtimeSyncTask;
     private final Set<CompletableFuture<Void>> pendingPlaytimeWrites = ConcurrentHashMap.newKeySet();
     private volatile CompletableFuture<Void> offlinePlaytimeBackfill = CompletableFuture.completedFuture(null);
@@ -65,6 +76,9 @@ public final class VoiceNationLobby extends JavaPlugin implements Listener {
         messaging.setGuiManager(guiManager);
         messaging.setAdminSpectateManager(adminSpectateManager);
         messaging.registerChannels();
+        npcManager = new NpcManager(this, guiManager, messaging);
+        hologramManager = new HologramManager(this, databaseManager);
+        messaging.setPlayerCountUpdateListener(npcManager::refreshServerDisplays);
         databaseManager.seedOfflinePlayers(Bukkit.getOfflinePlayers());
         scheduleOfflinePlaytimeBackfill();
 
@@ -78,6 +92,9 @@ public final class VoiceNationLobby extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(movementListener, this);
         getServer().getPluginManager().registerEvents(new GuiClickListener(guiManager, adminSpectateMenu), this);
         getServer().getPluginManager().registerEvents(adminSpectateManager, this);
+        getServer().getPluginManager().registerEvents(new AdminClientHelper(this), this);
+        getServer().getPluginManager().registerEvents(npcManager, this);
+        getServer().getPluginManager().registerEvents(hologramManager, this);
         getServer().getPluginManager().registerEvents(
                 new HotbarInteractListener(lobbyConfig, hotbarManager, guiManager), this);
 
@@ -94,6 +111,27 @@ public final class VoiceNationLobby extends JavaPlugin implements Listener {
         interactableCommand.setTabCompleter(interactableExecutor);
         Objects.requireNonNull(getCommand("adminspectatemenu"), "Missing /adminspectatemenu in plugin.yml")
                 .setExecutor(adminSpectateMenu);
+        PluginCommand spawnNpcCommand = Objects.requireNonNull(getCommand("spawnnpc"));
+        SpawnNpcCommand spawnNpcExecutor = new SpawnNpcCommand(this, lobbyConfig, npcManager);
+        spawnNpcCommand.setExecutor(spawnNpcExecutor);
+        spawnNpcCommand.setTabCompleter(spawnNpcExecutor);
+        PluginCommand removeNpcCommand = Objects.requireNonNull(getCommand("removenpc"));
+        RemoveNpcCommand removeNpcExecutor = new RemoveNpcCommand(this, lobbyConfig, npcManager);
+        removeNpcCommand.setExecutor(removeNpcExecutor);
+        removeNpcCommand.setTabCompleter(removeNpcExecutor);
+        Objects.requireNonNull(getCommand("listnpcs")).setExecutor(new ListNpcsCommand(lobbyConfig, npcManager));
+        PluginCommand spawnHologramCommand = Objects.requireNonNull(getCommand("spawnhologram"));
+        SpawnHologramCommand spawnHologramExecutor =
+                new SpawnHologramCommand(this, lobbyConfig, hologramManager);
+        spawnHologramCommand.setExecutor(spawnHologramExecutor);
+        spawnHologramCommand.setTabCompleter(spawnHologramExecutor);
+        PluginCommand removeHologramCommand = Objects.requireNonNull(getCommand("removehologram"));
+        RemoveHologramCommand removeHologramExecutor =
+                new RemoveHologramCommand(this, lobbyConfig, hologramManager);
+        removeHologramCommand.setExecutor(removeHologramExecutor);
+        removeHologramCommand.setTabCompleter(removeHologramExecutor);
+        Objects.requireNonNull(getCommand("listholograms"))
+                .setExecutor(new ListHologramsCommand(lobbyConfig, hologramManager));
 
         playtimeSyncTask = getServer().getScheduler().runTaskTimer(this, () ->
                 Bukkit.getOnlinePlayers().forEach(this::synchronizePlaytime),
@@ -118,6 +156,8 @@ public final class VoiceNationLobby extends JavaPlugin implements Listener {
     public void onDisable() {
         if (messaging != null) messaging.unregisterChannels();
         if (adminSpectateManager != null) adminSpectateManager.stopAll();
+        if (npcManager != null) npcManager.shutdown();
+        if (hologramManager != null) hologramManager.shutdown();
         if (lampAnimator != null) lampAnimator.stop();
         if (playtimeSyncTask != null) playtimeSyncTask.cancel();
         try {

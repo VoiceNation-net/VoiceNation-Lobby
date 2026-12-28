@@ -112,6 +112,7 @@ public final class LobbyProtectionListener implements Listener {
     private void protectPrePlayerAttack(PrePlayerAttackEntityEvent event) {
         Entity attacked = event.getAttacked();
         Player player = event.getPlayer();
+        if (isLobbyNpc(attacked)) return;
         if (!config.isLobby(attacked.getWorld()) || attacked.getType() == EntityType.CUSHION) return;
         if (adminSpectate.isSpectating(player)) {
             event.setCancelled(!adminSpectate.allows(player.getUniqueId(), AdminSpectateManager.Option.BREAK));
@@ -227,6 +228,10 @@ public final class LobbyProtectionListener implements Listener {
 
     private void protectDamage(EntityDamageEvent event) {
         if (!config.isLobby(event.getEntity().getWorld())) return;
+        if (isLobbyNpc(event.getEntity())) {
+            event.setCancelled(true);
+            return;
+        }
         if (event instanceof EntityDamageByEntityEvent damageEvent
                 && damageEvent.getDamager() instanceof Player player && canBreak(player)) return;
         event.setCancelled(true);
@@ -244,12 +249,20 @@ public final class LobbyProtectionListener implements Listener {
 
     private void protectDamageByEntity(EntityDamageByEntityEvent event) {
         if (!config.isLobby(event.getEntity().getWorld())) return;
+        if (isLobbyNpc(event.getEntity())) {
+            event.setCancelled(true);
+            return;
+        }
         if (event.getDamager() instanceof Player player && canBreak(player)) return;
         event.setCancelled(true);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = false)
     public void onArmorStandManipulate(PlayerArmorStandManipulateEvent event) {
+        if (isLobbyNpc(event.getRightClicked())) {
+            event.setCancelled(true);
+            return;
+        }
         if (config.isLobby(event.getRightClicked().getWorld()) && !canBuild(event.getPlayer())) {
             event.setCancelled(true);
         }
@@ -375,6 +388,10 @@ public final class LobbyProtectionListener implements Listener {
     private void protectEntityInteraction(PlayerInteractEntityEvent event) {
         Player player = event.getPlayer();
         Entity target = event.getRightClicked();
+        if (isLobbyNpc(target)) {
+            event.setCancelled(false);
+            return;
+        }
         if (target.getType() == EntityType.CUSHION && config.isLobby(target.getWorld())) {
             event.setCancelled(false);
             return;
@@ -457,6 +474,10 @@ public final class LobbyProtectionListener implements Listener {
     private boolean canBuild(Player player) {
         return player.getGameMode() == GameMode.CREATIVE
                 && player.hasPermission("voicenation.lobby.build");
+    }
+
+    private boolean isLobbyNpc(Entity entity) {
+        return entity.getScoreboardTags().contains("voicenation_npc");
     }
 
     private boolean canBreak(Player player) {

@@ -47,7 +47,7 @@ public final class DatabaseManager implements AutoCloseable {
             HikariConfig hikariConfig = new HikariConfig();
             hikariConfig.setJdbcUrl("jdbc:mariadb://" + settings.host() + ":" + settings.port()
                     + "/" + settings.schema() + "?useUnicode=true&characterEncoding=utf8");
-            hikariConfig.setDriverClassName(org.mariadb.jdbc.Driver.class.getName());
+            hikariConfig.setDriverClassName("org.mariadb.jdbc.Driver");
             hikariConfig.setUsername(settings.username());
             hikariConfig.setPassword(settings.password());
             hikariConfig.setMaximumPoolSize(settings.poolSize());
@@ -61,6 +61,10 @@ public final class DatabaseManager implements AutoCloseable {
                         + "streak INT NOT NULL DEFAULT 0)");
                 statement.executeUpdate("CREATE TABLE IF NOT EXISTS vn_lobby_settings ("
                         + "uuid VARCHAR(36) PRIMARY KEY, visibility VARCHAR(16) NOT NULL DEFAULT 'ALL')");
+                statement.executeUpdate("CREATE TABLE IF NOT EXISTS vn_leaderboard_stats ("
+                        + "gamemode VARCHAR(32) NOT NULL, uuid VARCHAR(36) NOT NULL, "
+                        + "username VARCHAR(32) NOT NULL, score BIGINT NOT NULL DEFAULT 0, "
+                        + "PRIMARY KEY (gamemode, uuid))");
                 for (String table : SHARED_TABLES) {
                     try (ResultSet ignored = statement.executeQuery("SELECT * FROM " + table + " LIMIT 0")) {
                         // Validate that each shared Core table is present and readable.
@@ -154,6 +158,44 @@ public final class DatabaseManager implements AutoCloseable {
                     statement.addBatch();
                 }
                 statement.executeBatch();
+            } catch (SQLException exception) {
+                throw new CompletionException(exception);
+            }
+        });
+    }
+
+    public CompletableFuture<List<LeaderboardEntry>> playtimeLeaderboard() {
+        return start().thenApplyAsync(ignored -> {
+            try (Connection connection = source.getConnection();
+                 PreparedStatement statement = connection.prepareStatement(
+                         "SELECT username, total_playtime_seconds AS score FROM vn_players "
+                                 + "ORDER BY total_playtime_seconds DESC, username ASC LIMIT 10");
+                 ResultSet result = statement.executeQuery()) {
+                List<LeaderboardEntry> entries = new ArrayList<>();
+                while (result.next()) {
+                    entries.add(new LeaderboardEntry(result.getString("username"), result.getLong("score")));
+                }
+                return List.copyOf(entries);
+            } catch (SQLException exception) {
+                throw new CompletionException(exception);
+            }
+        });
+    }
+
+    public CompletableFuture<List<LeaderboardEntry>> statsLeaderboard(String gamemode) {
+        return start().thenApplyAsync(ignored -> {
+            try (Connection connection = source.getConnection();
+                 PreparedStatement statement = connection.prepareStatement(
+                         "SELECT username, score FROM vn_leaderboard_stats "
+                                 + "WHERE gamemode=? ORDER BY score DESC, username ASC LIMIT 10")) {
+                statement.setString(1, gamemode);
+                try (ResultSet result = statement.executeQuery()) {
+                    List<LeaderboardEntry> entries = new ArrayList<>();
+                    while (result.next()) {
+                        entries.add(new LeaderboardEntry(result.getString("username"), result.getLong("score")));
+                    }
+                    return List.copyOf(entries);
+                }
             } catch (SQLException exception) {
                 throw new CompletionException(exception);
             }
@@ -361,5 +403,8 @@ public final class DatabaseManager implements AutoCloseable {
     }
 
     public record ClaimResult(boolean claimed, int streak, long remainingMillis) {
+    }
+
+    public record LeaderboardEntry(String username, long score) {
     }
 }
