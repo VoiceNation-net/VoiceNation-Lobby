@@ -380,7 +380,7 @@ public final class LobbyProtectionListener implements Listener {
         Player player = event.getPlayer();
         Entity target = event.getRightClicked();
         if (target.getType() == EntityType.CUSHION && config.isLobby(target.getWorld())) {
-            event.setCancelled(false);
+            event.setCancelled(!canBuild(player) && !hasInteractableCushionMarker(target));
             return;
         }
         if (hasInteractableMarker(event.getRightClicked())) {
@@ -404,9 +404,9 @@ public final class LobbyProtectionListener implements Listener {
 
     private void protectEntityMount(EntityMountEvent event) {
         Entity mount = event.getMount();
-        if (event.getEntity() instanceof Player && mount.getType() == EntityType.CUSHION
+        if (event.getEntity() instanceof Player player && mount.getType() == EntityType.CUSHION
                 && config.isLobby(mount.getWorld())) {
-            event.setCancelled(false);
+            event.setCancelled(!canBuild(player) && !hasInteractableCushionMarker(mount));
         }
     }
 
@@ -490,6 +490,20 @@ public final class LobbyProtectionListener implements Listener {
 
     private boolean hasInteractableMarker(Entity entity) {
         return hasInteractableMarker(entity.getLocation(), ENTITY_MARKER_RADIUS);
+    }
+
+    private boolean hasInteractableCushionMarker(Entity cushion) {
+        Location target = cushion.getLocation();
+        for (Marker marker : target.getWorld().getEntitiesByClass(Marker.class)) {
+            Location markerLocation = marker.getLocation();
+            if (marker.getScoreboardTags().contains(INTERACTABLE_TAG)
+                    && markerLocation.getBlockX() == target.getBlockX()
+                    && markerLocation.getBlockY() == target.getBlockY()
+                    && markerLocation.getBlockZ() == target.getBlockZ()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean hasInteractableMarker(Location target, double radius) {
