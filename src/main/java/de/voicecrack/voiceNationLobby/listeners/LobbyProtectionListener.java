@@ -227,6 +227,8 @@ public final class LobbyProtectionListener implements Listener {
 
     private void protectDamage(EntityDamageEvent event) {
         if (!config.isLobby(event.getEntity().getWorld())) return;
+        if (event.getCause() == EntityDamageEvent.DamageCause.KILL
+                || event.getCause() == EntityDamageEvent.DamageCause.VOID) return;
         if (event instanceof EntityDamageByEntityEvent damageEvent
                 && damageEvent.getDamager() instanceof Player player && canBreak(player)) return;
         event.setCancelled(true);
@@ -244,6 +246,8 @@ public final class LobbyProtectionListener implements Listener {
 
     private void protectDamageByEntity(EntityDamageByEntityEvent event) {
         if (!config.isLobby(event.getEntity().getWorld())) return;
+        if (event.getCause() == EntityDamageEvent.DamageCause.KILL
+                || event.getCause() == EntityDamageEvent.DamageCause.VOID) return;
         if (event.getDamager() instanceof Player player && canBreak(player)) return;
         event.setCancelled(true);
     }

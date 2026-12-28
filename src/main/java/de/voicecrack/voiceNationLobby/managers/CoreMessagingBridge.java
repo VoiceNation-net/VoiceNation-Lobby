@@ -25,7 +25,7 @@ import java.util.logging.Level;
 public final class CoreMessagingBridge implements PluginMessageListener {
     private static final String BUNGEE_CHANNEL = "BungeeCord";
     private static final String CORE_CHANNEL = "voicenation:main";
-    private static final long SERVER_CHECK_TIMEOUT_TICKS = 100L;
+    private static final long SERVER_CHECK_TIMEOUT_TICKS = 40L;
 
     private final JavaPlugin plugin;
     private final LobbyConfig config;
@@ -370,35 +370,35 @@ public final class CoreMessagingBridge implements PluginMessageListener {
         Player player = Bukkit.getPlayer(playerId);
         if (player == null || !player.isOnline()) return;
         if (alreadyConnected) {
-            notifyAlreadyConnected(player);
+            notifyAlreadyConnected(player, pending.targetServer());
         } else if (available) {
             connectToServer(player, pending.targetServer());
         } else {
-            notifyUnavailable(player);
+            notifyUnavailable(player, pending.targetServer());
         }
     }
 
     private void connectToServer(Player player, String server) {
+        player.closeInventory();
+        LobbyText.tell(player, config, "<green>Connecting to <white>" + LobbyText.escape(server)
+                + "</white>...</green>");
         sendBungee(player, "Connect", server);
     }
 
-    private void notifyAlreadyConnected(Player player) {
-        notifyAfterClosingInventory(player, "You are already connected to this server.",
-                Sound.BLOCK_NOTE_BLOCK_BELL, 1.0f, 1.0f);
+    private void notifyAlreadyConnected(Player player, String server) {
+        notifyConnectionFailure(player, "<red>You are already connected to <white>"
+                + LobbyText.escape(server) + "</white>!</red>");
     }
 
-    private void notifyUnavailable(Player player) {
-        notifyAfterClosingInventory(player, "This game mode is currently unavailable or under maintenance.",
-                Sound.BLOCK_NOTE_BLOCK_BASS, 1.0f, 0.7f);
+    private void notifyUnavailable(Player player, String server) {
+        notifyConnectionFailure(player, "<red>Server <white>" + LobbyText.escape(server)
+                + "</white> is currently unavailable.</red>");
     }
 
-    private void notifyAfterClosingInventory(Player player, String message, Sound sound, float volume, float pitch) {
+    private void notifyConnectionFailure(Player player, String message) {
         player.closeInventory();
-        Bukkit.getScheduler().runTaskLater(plugin, () -> {
-            if (!plugin.isEnabled() || !player.isOnline()) return;
-            LobbyText.tell(player, config, message);
-            player.playSound(player.getLocation(), sound, volume, pitch);
-        }, 2L);
+        LobbyText.tell(player, config, message);
+        player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_BASS, 1.0f, 0.7f);
     }
 
     private boolean hasValidGuiPayload(String command, List<String> fields) {
