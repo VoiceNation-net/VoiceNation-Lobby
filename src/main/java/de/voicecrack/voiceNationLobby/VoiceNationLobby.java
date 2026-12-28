@@ -17,6 +17,7 @@ import de.voicecrack.voiceNationLobby.managers.AdminSpectateManager;
 import de.voicecrack.voiceNationLobby.managers.GuiManager;
 import de.voicecrack.voiceNationLobby.managers.HotbarManager;
 import de.voicecrack.voiceNationLobby.managers.LampAnimator;
+import de.voicecrack.voiceNationLobby.integrations.TabHook;
 import de.voicecrack.voiceNationLobby.expansions.VoiceNationLobbyExpansion;
 import me.clip.placeholderapi.PlaceholderAPI;
 import org.bukkit.Bukkit;
@@ -54,6 +55,7 @@ public final class VoiceNationLobby extends JavaPlugin implements Listener {
     private CoreMessagingBridge messaging;
     private AdminSpectateManager adminSpectateManager;
     private VoiceNationLobbyExpansion placeholderExpansion;
+    private TabHook tabHook;
     private BukkitTask playtimeSyncTask;
     private BukkitTask serverCountsTask;
     private final Set<CompletableFuture<Void>> pendingPlaytimeWrites = ConcurrentHashMap.newKeySet();
@@ -116,6 +118,10 @@ public final class VoiceNationLobby extends JavaPlugin implements Listener {
                 getLogger().warning("Could not register the VoiceNation PlaceholderAPI expansion.");
             }
         }
+        if (Bukkit.getPluginManager().isPluginEnabled("TAB")) {
+            tabHook = new TabHook(this, databaseManager);
+            tabHook.register();
+        }
 
         playtimeSyncTask = getServer().getScheduler().runTaskTimer(this, () ->
                 Bukkit.getOnlinePlayers().forEach(this::synchronizePlaytime),
@@ -144,6 +150,7 @@ public final class VoiceNationLobby extends JavaPlugin implements Listener {
             placeholderExpansion.shutdown();
             placeholderExpansion.unregister();
         }
+        if (tabHook != null) tabHook.close();
         if (lampAnimator != null) lampAnimator.stop();
         if (playtimeSyncTask != null) playtimeSyncTask.cancel();
         if (serverCountsTask != null) serverCountsTask.cancel();

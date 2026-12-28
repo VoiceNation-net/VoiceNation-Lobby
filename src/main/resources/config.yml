@@ -22,6 +22,8 @@ database:
   pool-size: 10
   connection-timeout-ms: 10000
 
+server-name: lobby
+
 servers:
   current-lobby: lobby
   lobbies:

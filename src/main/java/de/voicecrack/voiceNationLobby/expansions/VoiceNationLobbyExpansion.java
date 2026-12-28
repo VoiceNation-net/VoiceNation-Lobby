@@ -12,6 +12,10 @@ import org.bukkit.scheduler.BukkitTask;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
 
@@ -20,6 +24,9 @@ public final class VoiceNationLobbyExpansion extends PlaceholderExpansion {
     private final DatabaseManager database;
     private final CoreMessagingBridge messaging;
     private final AtomicBoolean refreshInProgress = new AtomicBoolean();
+    private final ConcurrentMap<UUID, Long> playtimeCache = new ConcurrentHashMap<>();
+    private final ConcurrentMap<UUID, Long> playtimeRefreshAt = new ConcurrentHashMap<>();
+    private final Set<UUID> playtimeRefreshInProgress = ConcurrentHashMap.newKeySet();
     private volatile DatabaseManager.LeaderboardSnapshot leaderboardCache =
             new DatabaseManager.LeaderboardSnapshot(List.of(), Map.of());
     private final BukkitTask refreshTask;
@@ -55,6 +62,10 @@ public final class VoiceNationLobbyExpansion extends PlaceholderExpansion {
     public String onRequest(OfflinePlayer player, String parameters) {
         if (parameters == null) return null;
         String normalized = parameters.toLowerCase(Locale.ROOT);
+        if (normalized.equals("playtime") || normalized.equals("playtime_seconds")) {
+            long seconds = cachedPlaytime(player);
+            return normalized.equals("playtime_seconds") ? Long.toString(seconds) : formatPlaytime(seconds);
+        }
         if (normalized.startsWith("lb_playtime_")) {
             return leaderboardLine(leaderboardCache.playtime(),
                     normalized.substring("lb_playtime_".length()), true);
@@ -82,6 +93,9 @@ public final class VoiceNationLobbyExpansion extends PlaceholderExpansion {
 
     public void shutdown() {
         refreshTask.cancel();
+        playtimeCache.clear();
+        playtimeRefreshAt.clear();
+        playtimeRefreshInProgress.clear();
     }
 
     private String leaderboardLine(List<DatabaseManager.LeaderboardEntry> entries, String rankText,
@@ -119,6 +133,27 @@ public final class VoiceNationLobbyExpansion extends PlaceholderExpansion {
                 if (plugin.isEnabled()) leaderboardCache = snapshot;
             });
         }
+    }
+
+    private long cachedPlaytime(OfflinePlayer player) {
+        UUID uuid = player == null ? null : player.getUniqueId();
+        if (uuid == null) return 0;
+        long now = System.currentTimeMillis();
+        if (now >= playtimeRefreshAt.getOrDefault(uuid, 0L)
+                && playtimeRefreshInProgress.add(uuid)) {
+            playtimeRefreshAt.put(uuid, now + 30_000);
+            database.playtime(uuid).whenComplete((seconds, failure) -> {
+                playtimeRefreshInProgress.remove(uuid);
+                if (failure != null) {
+                    plugin.getLogger().log(Level.WARNING,
+                            "Could not refresh network playtime for " + uuid + ".", failure);
+                    playtimeRefreshAt.put(uuid, System.currentTimeMillis() + 10_000);
+                } else {
+                    playtimeCache.put(uuid, Math.max(0, seconds));
+                }
+            });
+        }
+        return playtimeCache.getOrDefault(uuid, 0L);
     }
 
     private long onlineCount(String prefix) {

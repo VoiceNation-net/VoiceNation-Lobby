@@ -65,6 +65,13 @@ public final class DatabaseManager implements AutoCloseable {
                         + "gamemode VARCHAR(32) NOT NULL, uuid VARCHAR(36) NOT NULL, "
                         + "username VARCHAR(32) NOT NULL, score BIGINT NOT NULL DEFAULT 0, "
                         + "PRIMARY KEY (gamemode, uuid))");
+                statement.executeUpdate("CREATE TABLE IF NOT EXISTS vn_server_playtime ("
+                        + "uuid VARCHAR(36) NOT NULL, server_name VARCHAR(32) NOT NULL, "
+                        + "seconds BIGINT NOT NULL DEFAULT 0, PRIMARY KEY (uuid, server_name))");
+                statement.executeUpdate("INSERT IGNORE INTO vn_server_playtime (uuid, server_name, seconds) "
+                        + "SELECT p.uuid, 'lobby', p.total_playtime_seconds FROM vn_players p "
+                        + "WHERE p.total_playtime_seconds > 0 AND NOT EXISTS "
+                        + "(SELECT 1 FROM vn_server_playtime s WHERE s.uuid=p.uuid)");
                 for (String table : SHARED_TABLES) {
                     try (ResultSet ignored = statement.executeQuery("SELECT * FROM " + table + " LIMIT 0")) {
                         // Validate that each shared Core table is present and readable.
@@ -127,16 +134,44 @@ public final class DatabaseManager implements AutoCloseable {
         long lastSeen = System.currentTimeMillis();
         return start().thenRunAsync(() -> {
             try (Connection connection = source.getConnection();
-                 PreparedStatement statement = connection.prepareStatement(
+                 PreparedStatement playerStatement = connection.prepareStatement(
                          "INSERT INTO vn_players (uuid, username, is_bedrock, last_seen, total_playtime_seconds) "
-                                 + "VALUES (?, ?, ?, ?, ?) "
-                                 + "ON DUPLICATE KEY UPDATE total_playtime_seconds=VALUES(total_playtime_seconds)")) {
+                                 + "VALUES (?, ?, ?, ?, 0) ON DUPLICATE KEY UPDATE username=VALUES(username), "
+                                 + "is_bedrock=VALUES(is_bedrock), last_seen=VALUES(last_seen)");
+                 PreparedStatement playtimeStatement = connection.prepareStatement(
+                         "INSERT INTO vn_server_playtime (uuid, server_name, seconds) VALUES (?, ?, ?) "
+                                  + "ON DUPLICATE KEY UPDATE seconds=GREATEST(seconds, VALUES(seconds))");
+                 PreparedStatement totalStatement = connection.prepareStatement(
+                         "UPDATE vn_players SET total_playtime_seconds=(SELECT COALESCE(SUM(seconds), 0) "
+                                 + "FROM vn_server_playtime WHERE uuid=?) WHERE uuid=?")) {
+                playerStatement.setString(1, uuid.toString());
+                playerStatement.setString(2, username);
+                playerStatement.setBoolean(3, bedrock);
+                playerStatement.setLong(4, lastSeen);
+                playerStatement.executeUpdate();
+                playtimeStatement.setString(1, uuid.toString());
+                playtimeStatement.setString(2, config.serverName());
+                playtimeStatement.setLong(3, Math.max(0, playtimeSeconds));
+                playtimeStatement.executeUpdate();
+                totalStatement.setString(1, uuid.toString());
+                totalStatement.setString(2, uuid.toString());
+                totalStatement.executeUpdate();
+            } catch (SQLException exception) {
+                throw new CompletionException(exception);
+            }
+        });
+    }
+
+    public CompletableFuture<Long> playtime(UUID uuid) {
+        return start().thenApplyAsync(ignored -> {
+            try (Connection connection = source.getConnection();
+                 PreparedStatement statement = connection.prepareStatement(
+                         "SELECT COALESCE(SUM(seconds), 0) FROM vn_server_playtime WHERE uuid=?")) {
                 statement.setString(1, uuid.toString());
-                statement.setString(2, username);
-                statement.setBoolean(3, bedrock);
-                statement.setLong(4, lastSeen);
-                statement.setLong(5, Math.max(0, playtimeSeconds));
-                statement.executeUpdate();
+                try (ResultSet result = statement.executeQuery()) {
+                    if (!result.next()) throw new SQLException("Playtime sum query returned no result.");
+                    return result.getLong(1);
+                }
             } catch (SQLException exception) {
                 throw new CompletionException(exception);
             }
@@ -148,16 +183,22 @@ public final class DatabaseManager implements AutoCloseable {
         if (snapshot.isEmpty()) return CompletableFuture.completedFuture(null);
         return start().thenRunAsync(() -> {
             try (Connection connection = source.getConnection();
-                 PreparedStatement statement = connection.prepareStatement(
-                         "UPDATE vn_players SET total_playtime_seconds="
-                                 + "GREATEST(total_playtime_seconds, ?) WHERE uuid=?")) {
+                 PreparedStatement playtimeStatement = connection.prepareStatement(
+                         "INSERT INTO vn_server_playtime (uuid, server_name, seconds) VALUES (?, ?, ?) "
+                                 + "ON DUPLICATE KEY UPDATE seconds=GREATEST(seconds, VALUES(seconds))");
+                 PreparedStatement totalStatement = connection.prepareStatement(
+                         "UPDATE vn_players SET total_playtime_seconds=(SELECT COALESCE(SUM(seconds), 0) "
+                                 + "FROM vn_server_playtime WHERE uuid=?) WHERE uuid=?")) {
                 for (Map.Entry<UUID, Long> entry : snapshot.entrySet()) {
                     if (entry.getValue() <= 0) continue;
-                    statement.setLong(1, entry.getValue());
-                    statement.setString(2, entry.getKey().toString());
-                    statement.addBatch();
+                    playtimeStatement.setString(1, entry.getKey().toString());
+                    playtimeStatement.setString(2, config.serverName());
+                    playtimeStatement.setLong(3, entry.getValue());
+                    playtimeStatement.executeUpdate();
+                    totalStatement.setString(1, entry.getKey().toString());
+                    totalStatement.setString(2, entry.getKey().toString());
+                    totalStatement.executeUpdate();
                 }
-                statement.executeBatch();
             } catch (SQLException exception) {
                 throw new CompletionException(exception);
             }
@@ -169,8 +210,11 @@ public final class DatabaseManager implements AutoCloseable {
             try (Connection connection = source.getConnection()) {
                 List<LeaderboardEntry> playtime = new ArrayList<>();
                 try (PreparedStatement statement = connection.prepareStatement(
-                         "SELECT username, total_playtime_seconds AS score FROM vn_players "
-                                 + "ORDER BY total_playtime_seconds DESC LIMIT 10");
+                         "SELECT p.username, CASE WHEN COUNT(s.uuid) > 0 THEN SUM(s.seconds) "
+                                 + "ELSE p.total_playtime_seconds END AS score "
+                                 + "FROM vn_players p LEFT JOIN vn_server_playtime s ON s.uuid=p.uuid "
+                                 + "GROUP BY p.uuid, p.username, p.total_playtime_seconds "
+                                 + "ORDER BY score DESC LIMIT 10");
                      ResultSet result = statement.executeQuery()) {
                     while (result.next()) {
                         playtime.add(new LeaderboardEntry(

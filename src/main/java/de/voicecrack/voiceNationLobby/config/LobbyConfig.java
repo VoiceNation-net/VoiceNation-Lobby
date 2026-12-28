@@ -67,6 +67,10 @@ public final class LobbyConfig {
         return plugin.getConfig().getString("servers.current-lobby", "lobby");
     }
 
+    public String serverName() {
+        return plugin.getConfig().getString("server-name", "lobby").toLowerCase(java.util.Locale.ROOT);
+    }
+
     public List<String> lobbyServers() {
         return plugin.getConfig().getStringList("servers.lobbies");
     }
