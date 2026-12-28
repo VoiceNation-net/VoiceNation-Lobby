@@ -4,7 +4,7 @@ plugins {
 }
 
 group = providers.gradleProperty("group").get()
-version = "1.4.2"
+version = "1.4.3"
 
 repositories {
     mavenCentral()
@@ -33,6 +33,9 @@ tasks {
         relocate("com.zaxxer.hikari", "de.voicecrack.voiceNationLobby.libs.hikari")
         relocate("org.mariadb.jdbc", "de.voicecrack.voiceNationLobby.libs.mariadb")
         mergeServiceFiles()
+    }
+    jar {
+        archiveClassifier.set("plain")
     }
     build {
         dependsOn(shadowJar)

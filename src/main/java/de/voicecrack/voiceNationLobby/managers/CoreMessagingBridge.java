@@ -33,6 +33,7 @@ public final class CoreMessagingBridge implements PluginMessageListener {
     private final Map<String, Integer> serverCounts = new ConcurrentHashMap<>();
     private final Map<UUID, String> playerServers = new ConcurrentHashMap<>();
     private final Map<UUID, PendingServerCheck> pendingServerChecks = new ConcurrentHashMap<>();
+    private final Map<UUID, UUID> pendingServerChecksByPlayer = new ConcurrentHashMap<>();
     private GuiManager guiManager;
     private AdminSpectateManager adminSpectateManager;
     private Runnable serverListUpdateListener = () -> { };
@@ -46,6 +47,7 @@ public final class CoreMessagingBridge implements PluginMessageListener {
     public void unregisterChannels() {
         pendingServerChecks.values().forEach(pending -> pending.timeout().cancel());
         pendingServerChecks.clear();
+        pendingServerChecksByPlayer.clear();
         plugin.getServer().getMessenger().unregisterIncomingPluginChannel(plugin, BUNGEE_CHANNEL, this);
         plugin.getServer().getMessenger().unregisterOutgoingPluginChannel(plugin, BUNGEE_CHANNEL);
         plugin.getServer().getMessenger().unregisterIncomingPluginChannel(plugin, CORE_CHANNEL, this);
@@ -77,7 +79,8 @@ public final class CoreMessagingBridge implements PluginMessageListener {
 
     public void removePlayer(UUID player) {
         playerServers.remove(player);
-        PendingServerCheck pending = pendingServerChecks.remove(player);
+        UUID requestId = pendingServerChecksByPlayer.remove(player);
+        PendingServerCheck pending = requestId == null ? null : pendingServerChecks.remove(requestId);
         if (pending != null) pending.timeout().cancel();
     }
 
@@ -101,12 +104,21 @@ public final class CoreMessagingBridge implements PluginMessageListener {
     public void connectWhenAvailable(Player player, String targetServer) {
         if (!plugin.isEnabled() || !player.isOnline() || targetServer == null || targetServer.isBlank()) return;
         UUID playerId = player.getUniqueId();
+        String currentServer = playerServer(playerId);
+        if (!currentServer.equals("Unknown") && currentServer.equalsIgnoreCase(targetServer)) {
+            notifyAlreadyConnected(player, targetServer);
+            return;
+        }
+        UUID requestId = UUID.randomUUID();
+        UUID previousRequestId = pendingServerChecksByPlayer.put(playerId, requestId);
+        if (previousRequestId != null) {
+            PendingServerCheck previous = pendingServerChecks.remove(previousRequestId);
+            if (previous != null) previous.timeout().cancel();
+        }
         BukkitTask timeout = Bukkit.getScheduler().runTaskLater(plugin,
-                () -> completeServerCheck(playerId, targetServer, false, false), SERVER_CHECK_TIMEOUT_TICKS);
-        PendingServerCheck pending = new PendingServerCheck(targetServer, timeout);
-        PendingServerCheck previous = pendingServerChecks.put(playerId, pending);
-        if (previous != null) previous.timeout().cancel();
-        sendCore(player, "SERVER_STATUS_REQUEST", playerId.toString(), player.getName(), targetServer);
+                () -> completeServerCheck(requestId, playerId, targetServer, false, 0), SERVER_CHECK_TIMEOUT_TICKS);
+        pendingServerChecks.put(requestId, new PendingServerCheck(playerId, targetServer, timeout));
+        sendCore(player, "SERVER_STATUS_REQUEST", requestId.toString(), playerId.toString(), targetServer);
     }
 
     public void requestPlayerCount(Player player, String server) {
@@ -155,7 +167,7 @@ public final class CoreMessagingBridge implements PluginMessageListener {
 
     @Override
     public void onPluginMessageReceived(String channel, Player connectionCarrier, byte[] message) {
-        if (!plugin.isEnabled() || !connectionCarrier.isOnline()) return;
+        if (!plugin.isEnabled()) return;
         if (channel.equals(BUNGEE_CHANNEL)) {
             handleBungeeMessage(message);
             return;
@@ -172,7 +184,7 @@ public final class CoreMessagingBridge implements PluginMessageListener {
             if (input.available() != 0) throw new IOException("Unexpected trailing VoiceNation payload bytes.");
             if (plugin.isEnabled()) {
                 Bukkit.getScheduler().runTask(plugin, () -> {
-                    if (plugin.isEnabled() && connectionCarrier.isOnline()) {
+                    if (plugin.isEnabled()) {
                         handleCoreMessage(connectionCarrier, command, fields);
                     }
                 });
@@ -236,11 +248,11 @@ public final class CoreMessagingBridge implements PluginMessageListener {
             return;
         }
         if (command.equals("TELEPORT_SPAWN")) {
-            handleSpawnTeleport(connectionCarrier, fields);
+            handleSpawnTeleport(fields);
             return;
         }
         if (command.equals("SERVER_STATUS_RESPONSE")) {
-            handleServerStatusResponse(connectionCarrier, fields);
+            handleServerStatusResponse(fields);
             return;
         }
         if (command.equals("PLAYER_SERVER")) {
@@ -281,13 +293,13 @@ public final class CoreMessagingBridge implements PluginMessageListener {
     }
 
     private void handlePlaytimeRequest(List<String> fields) {
-        if (fields.size() != 1) {
+        if (fields.size() != 2 || !isUuid(fields.get(0))) {
             plugin.getLogger().warning("Core sent PLAYTIME_REQUEST with an invalid field count.");
             return;
         }
         final UUID playerId;
         try {
-            playerId = UUID.fromString(fields.get(0));
+            playerId = UUID.fromString(fields.get(1));
         } catch (IllegalArgumentException exception) {
             plugin.getLogger().warning("Core sent PLAYTIME_REQUEST with an invalid player UUID.");
             return;
@@ -299,7 +311,7 @@ public final class CoreMessagingBridge implements PluginMessageListener {
         }
 
         long seconds = playtimeProvider.applyAsLong(player);
-        sendCore(player, "PLAYTIME_RESPONSE", playerId.toString(), Long.toString(seconds));
+        sendCore(player, "PLAYTIME_RESPONSE", fields.get(0), playerId.toString(), Long.toString(seconds));
     }
 
     private void handleAdminSpectateStart(List<String> fields) {
@@ -332,48 +344,66 @@ public final class CoreMessagingBridge implements PluginMessageListener {
         }
     }
 
-    private void handleSpawnTeleport(Player connectionCarrier, List<String> fields) {
-        if (fields.size() != 2 || !connectionCarrier.getUniqueId().toString().equals(fields.get(0))
-                || !connectionCarrier.getName().equals(fields.get(1))) {
+    private void handleSpawnTeleport(List<String> fields) {
+        if (fields.size() != 2 || !isUuid(fields.get(0)) || fields.get(1).isBlank()) {
             plugin.getLogger().warning("Core sent TELEPORT_SPAWN with an invalid viewer header.");
             return;
         }
-        if (connectionCarrier.teleport(config.spawnLocation())) {
-            connectionCarrier.playSound(connectionCarrier.getLocation(), Sound.ENTITY_ENDERMAN_TELEPORT,
+        Player player = Bukkit.getPlayer(UUID.fromString(fields.get(0)));
+        if (player == null || !player.isOnline() || !player.getName().equals(fields.get(1))) {
+            plugin.getLogger().warning("Could not resolve the TELEPORT_SPAWN target player.");
+            return;
+        }
+        if (player.teleport(config.spawnLocation())) {
+            player.playSound(player.getLocation(), Sound.ENTITY_ENDERMAN_TELEPORT,
                     0.8f, 1.0f);
-            LobbyText.tell(connectionCarrier, config, "Teleported to the lobby spawn.");
+            LobbyText.tell(player, config, "Teleported to the lobby spawn.");
         } else {
-            LobbyText.tell(connectionCarrier, config, "Could not teleport you to the lobby spawn.");
+            LobbyText.tell(player, config, "Could not teleport you to the lobby spawn.");
         }
     }
 
-    private void handleServerStatusResponse(Player connectionCarrier, List<String> fields) {
-        if (fields.size() != 5 || !connectionCarrier.getUniqueId().toString().equals(fields.get(0))
-                || !connectionCarrier.getName().equals(fields.get(1))
+    private void handleServerStatusResponse(List<String> fields) {
+        if (fields.size() != 5 || !isUuid(fields.get(0)) || !isUuid(fields.get(1))
                 || fields.get(2).isBlank()
-                || (!fields.get(3).equals("true") && !fields.get(3).equals("false"))
-                || (!fields.get(4).equals("true") && !fields.get(4).equals("false"))) {
+                || (!fields.get(3).equals("true") && !fields.get(3).equals("false"))) {
             plugin.getLogger().warning("Core sent SERVER_STATUS_RESPONSE with invalid fields.");
             return;
         }
-        completeServerCheck(connectionCarrier.getUniqueId(), fields.get(2), Boolean.parseBoolean(fields.get(3)),
-                Boolean.parseBoolean(fields.get(4)));
-    }
-
-    private void completeServerCheck(UUID playerId, String targetServer, boolean available, boolean alreadyConnected) {
-        PendingServerCheck pending = pendingServerChecks.get(playerId);
-        if (pending == null || !pending.targetServer().equalsIgnoreCase(targetServer)
-                || !pendingServerChecks.remove(playerId, pending)) {
+        int playerCount;
+        try {
+            playerCount = Integer.parseInt(fields.get(4));
+        } catch (NumberFormatException exception) {
+            plugin.getLogger().warning("Core sent SERVER_STATUS_RESPONSE with an invalid player count.");
             return;
         }
+        if (playerCount < 0) {
+            plugin.getLogger().warning("Core sent SERVER_STATUS_RESPONSE with a negative player count.");
+            return;
+        }
+        completeServerCheck(UUID.fromString(fields.get(0)), UUID.fromString(fields.get(1)),
+                fields.get(2), Boolean.parseBoolean(fields.get(3)), playerCount);
+    }
+
+    private void completeServerCheck(UUID requestId, UUID playerId, String targetServer, boolean online,
+                                     int playerCount) {
+        PendingServerCheck pending = pendingServerChecks.get(requestId);
+        if (pending == null || !pending.playerId().equals(playerId)
+                || !pending.targetServer().equalsIgnoreCase(targetServer)
+                || !pendingServerChecks.remove(requestId, pending)) {
+            return;
+        }
+        pendingServerChecksByPlayer.remove(playerId, requestId);
         pending.timeout().cancel();
         Player player = Bukkit.getPlayer(playerId);
         if (player == null || !player.isOnline()) return;
-        if (alreadyConnected) {
+        if (playerServer(playerId).equalsIgnoreCase(pending.targetServer())) {
             notifyAlreadyConnected(player, pending.targetServer());
-        } else if (available) {
+        } else if (online) {
+            serverCounts.put(pending.targetServer(), playerCount);
             connectToServer(player, pending.targetServer());
         } else {
+            serverCounts.put(pending.targetServer(), 0);
             notifyUnavailable(player, pending.targetServer());
         }
     }
@@ -467,6 +497,6 @@ public final class CoreMessagingBridge implements PluginMessageListener {
         return null;
     }
 
-    private record PendingServerCheck(String targetServer, BukkitTask timeout) {
+    private record PendingServerCheck(UUID playerId, String targetServer, BukkitTask timeout) {
     }
 }

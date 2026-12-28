@@ -15,7 +15,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.TreeSet;
+import java.util.Collections;
+import java.util.concurrent.ConcurrentSkipListSet;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
 
@@ -24,7 +26,8 @@ public final class VoiceNationLobbyExpansion extends PlaceholderExpansion {
     private final LobbyConfig config;
     private final DatabaseManager database;
     private final CoreMessagingBridge messaging;
-    private final Set<String> servers = ConcurrentHashMap.newKeySet();
+    private volatile Set<String> configuredServers = Set.of();
+    private final Set<String> requestedServers = new ConcurrentSkipListSet<>(String.CASE_INSENSITIVE_ORDER);
     private final AtomicBoolean refreshInProgress = new AtomicBoolean();
     private volatile DatabaseManager.LeaderboardSnapshot leaderboardCache =
             new DatabaseManager.LeaderboardSnapshot(List.of(), Map.of());
@@ -37,7 +40,7 @@ public final class VoiceNationLobbyExpansion extends PlaceholderExpansion {
         this.database = database;
         this.messaging = messaging;
         collectConfiguredServers();
-        refreshTask = Bukkit.getScheduler().runTaskTimer(plugin, this::refreshCache, 1L, 600L);
+        refreshTask = Bukkit.getScheduler().runTaskTimer(plugin, this::refreshCache, 1L, 200L);
     }
 
     @Override
@@ -76,10 +79,15 @@ public final class VoiceNationLobbyExpansion extends PlaceholderExpansion {
                     leaderboardCache.gameModes().getOrDefault(gamemode, List.of());
             return leaderboardLine(entries, normalized.substring(separator + 1), false);
         }
+        if (normalized.equals("online_total")) return Long.toString(onlineCount(null));
+        if (normalized.startsWith("online_group_")) {
+            String prefix = normalized.substring("online_group_".length()).trim();
+            return prefix.isEmpty() ? null : Long.toString(onlineCount(prefix));
+        }
         if (normalized.startsWith("online_")) {
             String server = parameters.substring("online_".length()).trim();
             if (server.isEmpty()) return null;
-            if (servers.add(server)) refreshServerCounts();
+            if (!configuredServers.contains(server) && requestedServers.add(server)) refreshServerCounts();
             return Integer.toString(Math.max(0, messaging.playerCount(server)));
         }
         return null;
@@ -91,7 +99,10 @@ public final class VoiceNationLobbyExpansion extends PlaceholderExpansion {
 
     public void refreshServerCounts() {
         if (plugin.isEnabled()) {
-            Bukkit.getScheduler().runTask(plugin, () -> requestServerCounts());
+            Bukkit.getScheduler().runTask(plugin, () -> {
+                collectConfiguredServers();
+                requestServerCounts();
+            });
         }
     }
 
@@ -147,15 +158,30 @@ public final class VoiceNationLobbyExpansion extends PlaceholderExpansion {
     }
 
     private void requestServerCounts(Player carrier) {
-        for (String server : Set.copyOf(servers)) messaging.requestPlayerCount(carrier, server);
+        Set<String> serversToQuery = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        serversToQuery.addAll(configuredServers);
+        serversToQuery.addAll(requestedServers);
+        for (String server : serversToQuery) messaging.requestPlayerCount(carrier, server);
     }
 
     private void collectConfiguredServers() {
+        Set<String> servers = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
         servers.addAll(config.lobbyServers());
         servers.addAll(config.proxyCache());
         for (Map<?, ?> mode : config.gameModes()) {
             Object value = mode.get("server");
             if (value != null && !value.toString().isBlank()) servers.add(value.toString());
         }
+        configuredServers = Collections.unmodifiableSet(servers);
+    }
+
+    private long onlineCount(String prefix) {
+        long count = 0;
+        for (String server : configuredServers) {
+            if (prefix == null || server.regionMatches(true, 0, prefix, 0, prefix.length())) {
+                count += Math.max(0, messaging.playerCount(server));
+            }
+        }
+        return count;
     }
 }
