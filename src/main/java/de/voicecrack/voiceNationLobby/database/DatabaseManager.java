@@ -164,38 +164,45 @@ public final class DatabaseManager implements AutoCloseable {
         });
     }
 
-    public CompletableFuture<List<LeaderboardEntry>> playtimeLeaderboard() {
+    public CompletableFuture<LeaderboardSnapshot> leaderboardSnapshot() {
         return start().thenApplyAsync(ignored -> {
-            try (Connection connection = source.getConnection();
-                 PreparedStatement statement = connection.prepareStatement(
+            try (Connection connection = source.getConnection()) {
+                List<LeaderboardEntry> playtime = new ArrayList<>();
+                try (PreparedStatement statement = connection.prepareStatement(
                          "SELECT username, total_playtime_seconds AS score FROM vn_players "
-                                 + "ORDER BY total_playtime_seconds DESC, username ASC LIMIT 10");
-                 ResultSet result = statement.executeQuery()) {
-                List<LeaderboardEntry> entries = new ArrayList<>();
-                while (result.next()) {
-                    entries.add(new LeaderboardEntry(result.getString("username"), result.getLong("score")));
-                }
-                return List.copyOf(entries);
-            } catch (SQLException exception) {
-                throw new CompletionException(exception);
-            }
-        });
-    }
-
-    public CompletableFuture<List<LeaderboardEntry>> statsLeaderboard(String gamemode) {
-        return start().thenApplyAsync(ignored -> {
-            try (Connection connection = source.getConnection();
-                 PreparedStatement statement = connection.prepareStatement(
-                         "SELECT username, score FROM vn_leaderboard_stats "
-                                 + "WHERE gamemode=? ORDER BY score DESC, username ASC LIMIT 10")) {
-                statement.setString(1, gamemode);
-                try (ResultSet result = statement.executeQuery()) {
-                    List<LeaderboardEntry> entries = new ArrayList<>();
+                                 + "ORDER BY total_playtime_seconds DESC LIMIT 10");
+                     ResultSet result = statement.executeQuery()) {
                     while (result.next()) {
-                        entries.add(new LeaderboardEntry(result.getString("username"), result.getLong("score")));
+                        playtime.add(new LeaderboardEntry(
+                                result.getString("username"), result.getLong("score")));
                     }
-                    return List.copyOf(entries);
                 }
+                List<String> gamemodes = new ArrayList<>();
+                try (PreparedStatement statement = connection.prepareStatement(
+                        "SELECT DISTINCT gamemode FROM vn_leaderboard_stats");
+                     ResultSet result = statement.executeQuery()) {
+                    while (result.next()) {
+                        String gamemode = result.getString("gamemode");
+                        if (gamemode != null && !gamemode.isBlank()) gamemodes.add(gamemode);
+                    }
+                }
+                Map<String, List<LeaderboardEntry>> gameModes = new HashMap<>();
+                for (String gamemode : gamemodes) {
+                    try (PreparedStatement statement = connection.prepareStatement(
+                            "SELECT username, score FROM vn_leaderboard_stats "
+                                    + "WHERE gamemode=? ORDER BY score DESC LIMIT 10")) {
+                        statement.setString(1, gamemode);
+                        try (ResultSet result = statement.executeQuery()) {
+                            List<LeaderboardEntry> entries = new ArrayList<>();
+                            while (result.next()) {
+                                entries.add(new LeaderboardEntry(
+                                        result.getString("username"), result.getLong("score")));
+                            }
+                            gameModes.put(gamemode.toLowerCase(Locale.ROOT), List.copyOf(entries));
+                        }
+                    }
+                }
+                return new LeaderboardSnapshot(playtime, gameModes);
             } catch (SQLException exception) {
                 throw new CompletionException(exception);
             }
@@ -406,5 +413,15 @@ public final class DatabaseManager implements AutoCloseable {
     }
 
     public record LeaderboardEntry(String username, long score) {
+    }
+
+    public record LeaderboardSnapshot(List<LeaderboardEntry> playtime,
+                                     Map<String, List<LeaderboardEntry>> gameModes) {
+        public LeaderboardSnapshot {
+            playtime = List.copyOf(playtime);
+            Map<String, List<LeaderboardEntry>> snapshot = new HashMap<>();
+            gameModes.forEach((gamemode, entries) -> snapshot.put(gamemode, List.copyOf(entries)));
+            gameModes = Map.copyOf(snapshot);
+        }
     }
 }

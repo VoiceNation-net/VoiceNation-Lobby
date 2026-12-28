@@ -35,7 +35,7 @@ public final class CoreMessagingBridge implements PluginMessageListener {
     private final Map<UUID, PendingServerCheck> pendingServerChecks = new ConcurrentHashMap<>();
     private GuiManager guiManager;
     private AdminSpectateManager adminSpectateManager;
-    private Runnable playerCountUpdateListener = () -> { };
+    private Runnable serverListUpdateListener = () -> { };
 
     public CoreMessagingBridge(JavaPlugin plugin, LobbyConfig config, ToLongFunction<Player> playtimeProvider) {
         this.plugin = plugin;
@@ -67,8 +67,8 @@ public final class CoreMessagingBridge implements PluginMessageListener {
         this.adminSpectateManager = adminSpectateManager;
     }
 
-    public void setPlayerCountUpdateListener(Runnable listener) {
-        playerCountUpdateListener = listener == null ? () -> { } : listener;
+    public void setServerListUpdateListener(Runnable listener) {
+        serverListUpdateListener = listener == null ? () -> { } : listener;
     }
 
     public void setPlayerServer(UUID player, String server) {
@@ -86,7 +86,12 @@ public final class CoreMessagingBridge implements PluginMessageListener {
     }
 
     public int playerCount(String server) {
-        return serverCounts.getOrDefault(server, -1);
+        Integer exact = serverCounts.get(server);
+        if (exact != null) return exact;
+        return serverCounts.entrySet().stream()
+                .filter(entry -> entry.getKey().equalsIgnoreCase(server))
+                .map(Map.Entry::getValue)
+                .findFirst().orElse(-1);
     }
 
     public void connect(Player player, String server) {
@@ -197,7 +202,6 @@ public final class CoreMessagingBridge implements PluginMessageListener {
             String subchannel = input.readUTF();
             if (subchannel.equals("PlayerCount")) {
                 serverCounts.put(input.readUTF(), input.readInt());
-                playerCountUpdateListener.run();
                 try {
                     Bukkit.getScheduler().runTask(plugin, () -> {
                         if (plugin.isEnabled() && guiManager != null) guiManager.refreshLobbySelector();
@@ -211,6 +215,7 @@ public final class CoreMessagingBridge implements PluginMessageListener {
                     if (!server.isBlank()) servers.add(server);
                 }
                 config.setProxyCache(List.copyOf(servers));
+                serverListUpdateListener.run();
             }
         } catch (IOException exception) {
             plugin.getLogger().log(Level.FINE, "Ignored an unrecognized proxy response.", exception);

@@ -3,7 +3,7 @@ version: '${version}'
 main: de.voicecrack.voiceNationLobby.VoiceNationLobby
 api-version: '1.21'
 load: POSTWORLD
-softdepend: [PlaceholderAPI]
+softdepend: [PlaceholderAPI, FancyNpcs, FancyHolograms]
 authors: [VoiceNation]
 description: Lobby features and cross-server menus for VoiceNation
 commands:
@@ -24,30 +24,9 @@ commands:
     description: Configure admin spectate options
     usage: /adminspectatemenu
     permission: voicenation.staff.spectate
-  spawnnpc:
-    description: Create and manage clickable lobby NPCs
-    usage: /spawnnpc <server|gui|command|teleport> [value]
-    permission: voicenation.lobby.build
-  removenpc:
-    description: Remove a lobby NPC
-    usage: /removenpc [id|nearest]
-    permission: voicenation.lobby.build
-  listnpcs:
-    description: List lobby NPCs
-    usage: /listnpcs
-    permission: voicenation.lobby.build
-  spawnhologram:
-    description: Create and manage lobby holograms
-    usage: /spawnhologram <leaderboard|text|teleport> [value]
-    permission: voicenation.lobby.build
-  removehologram:
-    description: Remove a lobby hologram
-    usage: /removehologram [id|nearest]
-    permission: voicenation.lobby.build
-  listholograms:
-    description: List lobby holograms
-    usage: /listholograms
-    permission: voicenation.lobby.build
+  lobbyaction:
+    description: Execute a FancyNpcs lobby click action
+    usage: /lobbyaction <server|gui> <target>
 permissions:
   voicenation.command.uuid:
     description: Allows checking player UUIDs
