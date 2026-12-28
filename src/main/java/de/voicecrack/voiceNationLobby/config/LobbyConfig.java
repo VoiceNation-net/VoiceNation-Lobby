@@ -160,14 +160,6 @@ public final class LobbyConfig {
         return plugin.getConfig().getStringList("rewards.commands");
     }
 
-    public void setProxyCache(List<String> servers) {
-        plugin.getConfig().set("servers.proxy-cache", servers);
-    }
-
-    public List<String> proxyCache() {
-        return plugin.getConfig().getStringList("servers.proxy-cache");
-    }
-
     public String prefix() {
         return PREFIX;
     }

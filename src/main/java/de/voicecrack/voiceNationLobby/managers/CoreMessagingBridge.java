@@ -15,7 +15,7 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -27,18 +27,21 @@ import java.util.logging.Level;
 public final class CoreMessagingBridge implements PluginMessageListener {
     private static final String BUNGEE_CHANNEL = "BungeeCord";
     private static final String CORE_CHANNEL = "voicenation:main";
+    private static final int MAX_PLUGIN_MESSAGE_ARGUMENTS = 32767;
     private static final long SERVER_CHECK_TIMEOUT_TICKS = 40L;
+    private static final long SERVER_COUNTS_TIMEOUT_TICKS = 80L;
 
     private final JavaPlugin plugin;
     private final LobbyConfig config;
     private final ToLongFunction<Player> playtimeProvider;
-    private final Map<String, Integer> serverCounts = new ConcurrentHashMap<>();
+    private volatile ServerCountsSnapshot serverCounts = new ServerCountsSnapshot(Map.of(), 0);
     private final Map<UUID, String> playerServers = new ConcurrentHashMap<>();
     private final Map<UUID, PendingServerCheck> pendingServerChecks = new ConcurrentHashMap<>();
     private final Map<UUID, UUID> pendingServerChecksByPlayer = new ConcurrentHashMap<>();
+    private PendingServerCounts pendingServerCounts;
     private GuiManager guiManager;
     private AdminSpectateManager adminSpectateManager;
-    private Runnable serverListUpdateListener = () -> { };
+    private Runnable serverCountsUpdateListener = () -> { };
 
     public CoreMessagingBridge(JavaPlugin plugin, LobbyConfig config, ToLongFunction<Player> playtimeProvider) {
         this.plugin = plugin;
@@ -50,7 +53,8 @@ public final class CoreMessagingBridge implements PluginMessageListener {
         pendingServerChecks.values().forEach(pending -> pending.timeout().cancel());
         pendingServerChecks.clear();
         pendingServerChecksByPlayer.clear();
-        plugin.getServer().getMessenger().unregisterIncomingPluginChannel(plugin, BUNGEE_CHANNEL, this);
+        if (pendingServerCounts != null) pendingServerCounts.timeout().cancel();
+        pendingServerCounts = null;
         plugin.getServer().getMessenger().unregisterOutgoingPluginChannel(plugin, BUNGEE_CHANNEL);
         plugin.getServer().getMessenger().unregisterIncomingPluginChannel(plugin, CORE_CHANNEL, this);
         plugin.getServer().getMessenger().unregisterOutgoingPluginChannel(plugin, CORE_CHANNEL);
@@ -58,7 +62,6 @@ public final class CoreMessagingBridge implements PluginMessageListener {
 
     public void registerChannels() {
         plugin.getServer().getMessenger().registerOutgoingPluginChannel(plugin, BUNGEE_CHANNEL);
-        plugin.getServer().getMessenger().registerIncomingPluginChannel(plugin, BUNGEE_CHANNEL, this);
         plugin.getServer().getMessenger().registerOutgoingPluginChannel(plugin, CORE_CHANNEL);
         plugin.getServer().getMessenger().registerIncomingPluginChannel(plugin, CORE_CHANNEL, this);
     }
@@ -71,8 +74,8 @@ public final class CoreMessagingBridge implements PluginMessageListener {
         this.adminSpectateManager = adminSpectateManager;
     }
 
-    public void setServerListUpdateListener(Runnable listener) {
-        serverListUpdateListener = listener == null ? () -> { } : listener;
+    public void setServerCountsUpdateListener(Runnable listener) {
+        serverCountsUpdateListener = listener == null ? () -> { } : listener;
     }
 
     public void setPlayerServer(UUID player, String server) {
@@ -92,15 +95,15 @@ public final class CoreMessagingBridge implements PluginMessageListener {
 
     public int playerCount(String server) {
         String normalized = normalizeServerName(server);
-        return normalized == null ? -1 : serverCounts.getOrDefault(normalized, -1);
+        return normalized == null ? -1 : serverCounts.counts().getOrDefault(normalized, -1);
     }
 
-    public void resetServerCountCache(Collection<String> servers) {
-        serverCounts.clear();
-        for (String server : servers) {
-            String normalized = normalizeServerName(server);
-            if (normalized != null) serverCounts.put(normalized, 0);
-        }
+    public Map<String, Integer> serverCounts() {
+        return serverCounts.counts();
+    }
+
+    public int proxyPlayerCount() {
+        return serverCounts.proxyPlayerCount();
     }
 
     public void connect(Player player, String server) {
@@ -127,20 +130,18 @@ public final class CoreMessagingBridge implements PluginMessageListener {
         sendCore(player, "SERVER_STATUS_REQUEST", requestId.toString(), playerId.toString(), targetServer);
     }
 
-    public void requestPlayerCount(Player player, String server) {
-        String normalized = normalizeServerName(server);
-        if (normalized == null) return;
-        serverCounts.putIfAbsent(normalized, 0);
-        sendBungee(player, "PlayerCount", server);
+    public void requestServerCounts(Player player) {
+        if (!plugin.isEnabled() || !player.isOnline() || pendingServerCounts != null) return;
+        UUID requestId = UUID.randomUUID();
+        BukkitTask timeout = Bukkit.getScheduler().runTaskLater(plugin,
+                () -> timeoutServerCounts(requestId), SERVER_COUNTS_TIMEOUT_TICKS);
+        pendingServerCounts = new PendingServerCounts(requestId, timeout);
+        sendCore(player, "SERVER_COUNTS_REQUEST", requestId.toString());
     }
 
-    private String normalizeServerName(String server) {
+    private static String normalizeServerName(String server) {
         if (server == null || server.isBlank()) return null;
         return server.trim().toLowerCase(Locale.ROOT);
-    }
-
-    public void requestServerList(Player player) {
-        sendBungee(player, "GetServers");
     }
 
     public void sendCore(Player player, String command, String... values) {
@@ -182,15 +183,11 @@ public final class CoreMessagingBridge implements PluginMessageListener {
     @Override
     public void onPluginMessageReceived(String channel, Player connectionCarrier, byte[] message) {
         if (!plugin.isEnabled()) return;
-        if (channel.equals(BUNGEE_CHANNEL)) {
-            handleBungeeMessage(message);
-            return;
-        }
         if (!channel.equals(CORE_CHANNEL)) return;
         try (DataInputStream input = new DataInputStream(new ByteArrayInputStream(message))) {
             String command = input.readUTF();
             int argumentCount = input.readInt();
-            if (argumentCount < 0 || argumentCount > 16) {
+            if (argumentCount < 0 || argumentCount > MAX_PLUGIN_MESSAGE_ARGUMENTS) {
                 throw new IOException("Invalid VoiceNation payload argument count.");
             }
             List<String> fields = new ArrayList<>(argumentCount);
@@ -223,33 +220,6 @@ public final class CoreMessagingBridge implements PluginMessageListener {
         }
     }
 
-    private void handleBungeeMessage(byte[] message) {
-        try (DataInputStream input = new DataInputStream(new ByteArrayInputStream(message))) {
-            String subchannel = input.readUTF();
-            if (subchannel.equals("PlayerCount")) {
-                String server = normalizeServerName(input.readUTF());
-                int count = Math.max(0, input.readInt());
-                if (server != null) serverCounts.computeIfPresent(server, (ignored, current) -> count);
-                try {
-                    Bukkit.getScheduler().runTask(plugin, () -> {
-                        if (plugin.isEnabled() && guiManager != null) guiManager.refreshLobbySelector();
-                    });
-                } catch (IllegalStateException exception) {
-                    plugin.getLogger().log(Level.FINE, "Ignored a proxy response during plugin shutdown.", exception);
-                }
-            } else if (subchannel.equals("GetServers")) {
-                List<String> servers = new ArrayList<>();
-                for (String server : input.readUTF().split(",\\s*")) {
-                    if (!server.isBlank()) servers.add(server);
-                }
-                config.setProxyCache(List.copyOf(servers));
-                serverListUpdateListener.run();
-            }
-        } catch (IOException exception) {
-            plugin.getLogger().log(Level.FINE, "Ignored an unrecognized proxy response.", exception);
-        }
-    }
-
     public void handleCoreMessage(Player connectionCarrier, String command, List<String> fields) {
         if (command.equals("PLAYTIME_REQUEST")) {
             handlePlaytimeRequest(fields);
@@ -269,6 +239,10 @@ public final class CoreMessagingBridge implements PluginMessageListener {
         }
         if (command.equals("SERVER_STATUS_RESPONSE")) {
             handleServerStatusResponse(fields);
+            return;
+        }
+        if (command.equals("SERVER_COUNTS_RESPONSE")) {
+            handleServerCountsResponse(fields);
             return;
         }
         if (command.equals("PLAYER_SERVER")) {
@@ -401,6 +375,66 @@ public final class CoreMessagingBridge implements PluginMessageListener {
                 fields.get(2), Boolean.parseBoolean(fields.get(3)), playerCount);
     }
 
+    private void handleServerCountsResponse(List<String> fields) {
+        if (fields.size() < 3 || !isUuid(fields.get(0))) {
+            plugin.getLogger().warning("Core sent SERVER_COUNTS_RESPONSE with invalid fields.");
+            return;
+        }
+
+        UUID requestId = UUID.fromString(fields.get(0));
+        PendingServerCounts pending = pendingServerCounts;
+        if (pending == null || !pending.requestId().equals(requestId)) return;
+
+        int proxyPlayerCount;
+        int serverCount;
+        try {
+            proxyPlayerCount = Integer.parseInt(fields.get(1));
+            serverCount = Integer.parseInt(fields.get(2));
+        } catch (NumberFormatException exception) {
+            plugin.getLogger().warning("Core sent SERVER_COUNTS_RESPONSE with invalid counts.");
+            return;
+        }
+        if (proxyPlayerCount < 0 || serverCount < 0 || 3L + serverCount * 2L != fields.size()) {
+            plugin.getLogger().warning("Core sent SERVER_COUNTS_RESPONSE with inconsistent counts.");
+            return;
+        }
+
+        Map<String, Integer> counts = new HashMap<>(serverCount);
+        for (int index = 3; index < fields.size(); index += 2) {
+            String server = normalizeServerName(fields.get(index));
+            int playerCount;
+            try {
+                playerCount = Integer.parseInt(fields.get(index + 1));
+            } catch (NumberFormatException exception) {
+                plugin.getLogger().warning("Core sent SERVER_COUNTS_RESPONSE with an invalid server count.");
+                return;
+            }
+            if (server == null || playerCount < 0 || counts.putIfAbsent(server, playerCount) != null) {
+                plugin.getLogger().warning("Core sent SERVER_COUNTS_RESPONSE with an invalid or duplicate server.");
+                return;
+            }
+        }
+
+        pending.timeout().cancel();
+        pendingServerCounts = null;
+        serverCounts = new ServerCountsSnapshot(Map.copyOf(counts), proxyPlayerCount);
+        serverCountsUpdated();
+    }
+
+    private void timeoutServerCounts(UUID requestId) {
+        PendingServerCounts pending = pendingServerCounts;
+        if (pending == null || !pending.requestId().equals(requestId)) return;
+        pendingServerCounts = null;
+        serverCounts = new ServerCountsSnapshot(Map.of(), 0);
+        serverCountsUpdated();
+        plugin.getLogger().fine("Timed out while refreshing Velocity server player counts.");
+    }
+
+    private void serverCountsUpdated() {
+        serverCountsUpdateListener.run();
+        if (guiManager != null) guiManager.refreshLobbySelector();
+    }
+
     private void completeServerCheck(UUID requestId, UUID playerId, String targetServer, boolean online,
                                      int playerCount) {
         PendingServerCheck pending = pendingServerChecks.get(requestId);
@@ -411,11 +445,6 @@ public final class CoreMessagingBridge implements PluginMessageListener {
         }
         pendingServerChecksByPlayer.remove(playerId, requestId);
         pending.timeout().cancel();
-        String normalizedServer = normalizeServerName(targetServer);
-        if (normalizedServer != null) {
-            int currentPlayerCount = online ? playerCount : 0;
-            serverCounts.computeIfPresent(normalizedServer, (ignored, current) -> currentPlayerCount);
-        }
         Player player = Bukkit.getPlayer(playerId);
         if (player == null || !player.isOnline()) return;
         if (playerServer(playerId).equalsIgnoreCase(pending.targetServer())) {
@@ -517,5 +546,11 @@ public final class CoreMessagingBridge implements PluginMessageListener {
     }
 
     private record PendingServerCheck(UUID playerId, String targetServer, BukkitTask timeout) {
+    }
+
+    private record PendingServerCounts(UUID requestId, BukkitTask timeout) {
+    }
+
+    private record ServerCountsSnapshot(Map<String, Integer> counts, int proxyPlayerCount) {
     }
 }

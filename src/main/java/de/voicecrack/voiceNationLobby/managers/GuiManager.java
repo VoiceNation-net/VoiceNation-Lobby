@@ -125,7 +125,6 @@ public final class GuiManager {
 
     public void openLobbySelector(Player player) {
         List<String> servers = config.lobbyServers();
-        for (String server : servers) messaging.requestPlayerCount(player, server);
         List<Map<?, ?>> rows = new ArrayList<>();
         for (String server : servers) rows.add(Map.of("name", server, "server", server));
         openSelector(player, GuiType.LOBBY_SELECTOR, 0, rows, this::lobbyItem);

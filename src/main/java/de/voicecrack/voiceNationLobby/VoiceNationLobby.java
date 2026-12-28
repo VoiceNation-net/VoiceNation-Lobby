@@ -28,9 +28,12 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.util.Objects;
 import java.util.HashMap;
 import java.util.Map;
@@ -38,6 +41,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 
@@ -51,7 +55,9 @@ public final class VoiceNationLobby extends JavaPlugin implements Listener {
     private AdminSpectateManager adminSpectateManager;
     private VoiceNationLobbyExpansion placeholderExpansion;
     private BukkitTask playtimeSyncTask;
+    private BukkitTask serverCountsTask;
     private final Set<CompletableFuture<Void>> pendingPlaytimeWrites = ConcurrentHashMap.newKeySet();
+    private final AtomicBoolean hologramRefreshWarningLogged = new AtomicBoolean();
     private volatile CompletableFuture<Void> offlinePlaytimeBackfill = CompletableFuture.completedFuture(null);
 
     @Override
@@ -61,6 +67,7 @@ public final class VoiceNationLobby extends JavaPlugin implements Listener {
         lobbyConfig.warnIfLobbyWorldDiffersFromMainWorld();
         databaseManager = new DatabaseManager(lobbyConfig, this::setPlayerServer);
         messaging = new CoreMessagingBridge(this, lobbyConfig, this::getPapiPlaytimeSeconds);
+        messaging.setServerCountsUpdateListener(this::refreshFancyHolograms);
         HotbarManager hotbarManager = new HotbarManager(this, lobbyConfig, databaseManager);
         GuiManager guiManager = new GuiManager(this, lobbyConfig, databaseManager, messaging);
         adminSpectateManager = new AdminSpectateManager(this, lobbyConfig);
@@ -69,6 +76,7 @@ public final class VoiceNationLobby extends JavaPlugin implements Listener {
         messaging.setGuiManager(guiManager);
         messaging.setAdminSpectateManager(adminSpectateManager);
         messaging.registerChannels();
+        serverCountsTask = getServer().getScheduler().runTaskTimer(this, this::requestServerCounts, 1L, 100L);
         databaseManager.seedOfflinePlayers(Bukkit.getOfflinePlayers());
         scheduleOfflinePlaytimeBackfill();
 
@@ -103,11 +111,10 @@ public final class VoiceNationLobby extends JavaPlugin implements Listener {
                 .setExecutor(new LobbyActionCommand(lobbyConfig, messaging, guiManager));
 
         if (Bukkit.getPluginManager().isPluginEnabled("PlaceholderAPI")) {
-            placeholderExpansion = new VoiceNationLobbyExpansion(this, lobbyConfig, databaseManager, messaging);
+            placeholderExpansion = new VoiceNationLobbyExpansion(this, databaseManager, messaging);
             if (!placeholderExpansion.register()) {
                 getLogger().warning("Could not register the VoiceNation PlaceholderAPI expansion.");
             }
-            messaging.setServerListUpdateListener(placeholderExpansion::refreshServerCounts);
         }
 
         playtimeSyncTask = getServer().getScheduler().runTaskTimer(this, () ->
@@ -139,6 +146,7 @@ public final class VoiceNationLobby extends JavaPlugin implements Listener {
         }
         if (lampAnimator != null) lampAnimator.stop();
         if (playtimeSyncTask != null) playtimeSyncTask.cancel();
+        if (serverCountsTask != null) serverCountsTask.cancel();
         try {
             CompletableFuture.allOf(offlinePlaytimeBackfill,
                             CompletableFuture.allOf(pendingPlaytimeWrites.toArray(CompletableFuture[]::new)))
@@ -156,12 +164,62 @@ public final class VoiceNationLobby extends JavaPlugin implements Listener {
     @EventHandler
     public void onPlayerJoin(PlayerJoinEvent event) {
         synchronizePlaytime(event.getPlayer());
-        if (placeholderExpansion != null) placeholderExpansion.refreshServerCounts();
+        requestServerCounts();
     }
 
     @EventHandler
     public void onPlayerQuit(PlayerQuitEvent event) {
         synchronizePlaytime(event.getPlayer());
+    }
+
+    private void requestServerCounts() {
+        Player carrier = Bukkit.getOnlinePlayers().stream().findFirst().orElse(null);
+        if (carrier != null && messaging != null) messaging.requestServerCounts(carrier);
+    }
+
+    private void refreshFancyHolograms() {
+        Plugin fancyHolograms = Bukkit.getPluginManager().getPlugin("FancyHolograms");
+        if (fancyHolograms == null || !fancyHolograms.isEnabled()) return;
+
+        try {
+            Object api = fancyHolograms;
+            try {
+                Method get = fancyHolograms.getClass().getMethod("get");
+                if (Modifier.isStatic(get.getModifiers())) {
+                    Object singleton = get.invoke(null);
+                    if (singleton != null) api = singleton;
+                }
+            } catch (NoSuchMethodException ignored) {
+                // Some versions expose the manager directly from the plugin instance.
+            }
+
+            Object manager = api.getClass().getMethod("getHologramManager").invoke(api);
+            Object value = manager.getClass().getMethod("getHolograms").invoke(manager);
+            if (!(value instanceof Iterable<?> holograms)) {
+                throw new IllegalStateException("FancyHolograms returned a non-iterable hologram collection.");
+            }
+            for (Object hologram : holograms) {
+                if (hologram != null) refreshHologram(hologram);
+            }
+            hologramRefreshWarningLogged.set(false);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError exception) {
+            if (hologramRefreshWarningLogged.compareAndSet(false, true)) {
+                getLogger().log(Level.WARNING, "Could not refresh FancyHolograms after the server-count update.",
+                        exception);
+            }
+        }
+    }
+
+    private void refreshHologram(Object hologram) throws ReflectiveOperationException {
+        for (String methodName : new String[] {"forceUpdate", "refreshForViewers"}) {
+            try {
+                hologram.getClass().getMethod(methodName).invoke(hologram);
+                return;
+            } catch (NoSuchMethodException ignored) {
+                // Try the other supported refresh method.
+            }
+        }
+        throw new NoSuchMethodException("FancyHolograms hologram has no supported refresh method.");
     }
 
     public long getPapiPlaytimeSeconds(Player player) {

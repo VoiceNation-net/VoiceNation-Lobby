@@ -71,7 +71,6 @@ public final class LobbyMovementListener implements Listener {
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
             if (player.isOnline()) hotbar.applyVisibilityToOnlinePlayers();
         }, 5L);
-        messaging.requestServerList(player);
     }
 
     @EventHandler
