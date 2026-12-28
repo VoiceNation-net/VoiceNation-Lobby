@@ -15,7 +15,9 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -89,12 +91,16 @@ public final class CoreMessagingBridge implements PluginMessageListener {
     }
 
     public int playerCount(String server) {
-        Integer exact = serverCounts.get(server);
-        if (exact != null) return exact;
-        return serverCounts.entrySet().stream()
-                .filter(entry -> entry.getKey().equalsIgnoreCase(server))
-                .map(Map.Entry::getValue)
-                .findFirst().orElse(-1);
+        String normalized = normalizeServerName(server);
+        return normalized == null ? -1 : serverCounts.getOrDefault(normalized, -1);
+    }
+
+    public void resetServerCountCache(Collection<String> servers) {
+        serverCounts.clear();
+        for (String server : servers) {
+            String normalized = normalizeServerName(server);
+            if (normalized != null) serverCounts.put(normalized, 0);
+        }
     }
 
     public void connect(Player player, String server) {
@@ -122,7 +128,15 @@ public final class CoreMessagingBridge implements PluginMessageListener {
     }
 
     public void requestPlayerCount(Player player, String server) {
+        String normalized = normalizeServerName(server);
+        if (normalized == null) return;
+        serverCounts.putIfAbsent(normalized, 0);
         sendBungee(player, "PlayerCount", server);
+    }
+
+    private String normalizeServerName(String server) {
+        if (server == null || server.isBlank()) return null;
+        return server.trim().toLowerCase(Locale.ROOT);
     }
 
     public void requestServerList(Player player) {
@@ -213,7 +227,9 @@ public final class CoreMessagingBridge implements PluginMessageListener {
         try (DataInputStream input = new DataInputStream(new ByteArrayInputStream(message))) {
             String subchannel = input.readUTF();
             if (subchannel.equals("PlayerCount")) {
-                serverCounts.put(input.readUTF(), input.readInt());
+                String server = normalizeServerName(input.readUTF());
+                int count = Math.max(0, input.readInt());
+                if (server != null) serverCounts.computeIfPresent(server, (ignored, current) -> count);
                 try {
                     Bukkit.getScheduler().runTask(plugin, () -> {
                         if (plugin.isEnabled() && guiManager != null) guiManager.refreshLobbySelector();
@@ -395,15 +411,18 @@ public final class CoreMessagingBridge implements PluginMessageListener {
         }
         pendingServerChecksByPlayer.remove(playerId, requestId);
         pending.timeout().cancel();
+        String normalizedServer = normalizeServerName(targetServer);
+        if (normalizedServer != null) {
+            int currentPlayerCount = online ? playerCount : 0;
+            serverCounts.computeIfPresent(normalizedServer, (ignored, current) -> currentPlayerCount);
+        }
         Player player = Bukkit.getPlayer(playerId);
         if (player == null || !player.isOnline()) return;
         if (playerServer(playerId).equalsIgnoreCase(pending.targetServer())) {
             notifyAlreadyConnected(player, pending.targetServer());
         } else if (online) {
-            serverCounts.put(pending.targetServer(), playerCount);
             connectToServer(player, pending.targetServer());
         } else {
-            serverCounts.put(pending.targetServer(), 0);
             notifyUnavailable(player, pending.targetServer());
         }
     }
