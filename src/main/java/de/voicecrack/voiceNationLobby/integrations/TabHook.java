@@ -10,17 +10,12 @@ import org.bukkit.plugin.java.JavaPlugin;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
 import java.util.logging.Level;
 
 public final class TabHook implements AutoCloseable {
     private final JavaPlugin plugin;
     private final DatabaseManager database;
-    private final ConcurrentMap<UUID, Long> playtimes = new ConcurrentHashMap<>();
-    private final ConcurrentMap<UUID, Long> playtimeRefreshAt = new ConcurrentHashMap<>();
-    private final java.util.Set<UUID> playtimeRefreshInProgress = ConcurrentHashMap.newKeySet();
+    private final PlaytimeCache playtimeCache;
     private final List<PlayerPlaceholder> placeholders = new ArrayList<>();
     private volatile DatabaseManager.LeaderboardSnapshot leaderboard =
             new DatabaseManager.LeaderboardSnapshot(List.of(), java.util.Map.of());
@@ -28,9 +23,10 @@ public final class TabHook implements AutoCloseable {
     private volatile boolean closed;
     private PlaceholderManager manager;
 
-    public TabHook(JavaPlugin plugin, DatabaseManager database) {
+    public TabHook(JavaPlugin plugin, DatabaseManager database, PlaytimeCache playtimeCache) {
         this.plugin = plugin;
         this.database = database;
+        this.playtimeCache = playtimeCache;
     }
 
     public void register() {
@@ -38,8 +34,8 @@ public final class TabHook implements AutoCloseable {
         TabAPI api = TabAPI.getInstance();
         if (api == null) throw new IllegalStateException("TAB is enabled but its API is unavailable.");
         manager = api.getPlaceholderManager();
-        register("%voicenation_playtime%", player -> formatPlaytime(playtime(player.getUniqueId())));
-        register("%voicenation_playtime_seconds%", player -> Long.toString(playtime(player.getUniqueId())));
+        register("%voicenation_playtime%", player -> formatPlaytime(playtimeCache.seconds(player.getUniqueId())));
+        register("%voicenation_playtime_seconds%", player -> Long.toString(playtimeCache.seconds(player.getUniqueId())));
         for (int rank = 1; rank <= 10; rank++) {
             int place = rank;
             register("%voicenation_lb_playtime_" + rank + "%", player -> leaderboardLine(place));
@@ -49,25 +45,6 @@ public final class TabHook implements AutoCloseable {
 
     private void register(String identifier, java.util.function.Function<TabPlayer, String> value) {
         placeholders.add(manager.registerPlayerPlaceholder(identifier, 1000, value));
-    }
-
-    private long playtime(UUID uuid) {
-        long now = System.currentTimeMillis();
-        if (!closed && now >= playtimeRefreshAt.getOrDefault(uuid, 0L)
-                && playtimeRefreshInProgress.add(uuid)) {
-            playtimeRefreshAt.put(uuid, now + 30_000);
-            database.playtime(uuid).whenComplete((seconds, failure) -> {
-                playtimeRefreshInProgress.remove(uuid);
-                if (closed) return;
-                if (failure != null) {
-                    plugin.getLogger().log(Level.WARNING, "Could not refresh TAB playtime for " + uuid + ".", failure);
-                    playtimeRefreshAt.put(uuid, System.currentTimeMillis() + 10_000);
-                } else {
-                    playtimes.put(uuid, Math.max(0, seconds));
-                }
-            });
-        }
-        return playtimes.getOrDefault(uuid, 0L);
     }
 
     private String leaderboardLine(int rank) {
@@ -113,9 +90,6 @@ public final class TabHook implements AutoCloseable {
             }
         }
         placeholders.clear();
-        playtimes.clear();
-        playtimeRefreshAt.clear();
-        playtimeRefreshInProgress.clear();
         manager = null;
     }
 }

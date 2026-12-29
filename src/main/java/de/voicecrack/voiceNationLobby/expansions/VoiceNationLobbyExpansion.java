@@ -1,6 +1,7 @@
 package de.voicecrack.voiceNationLobby.expansions;
 
 import de.voicecrack.voiceNationLobby.database.DatabaseManager;
+import de.voicecrack.voiceNationLobby.integrations.PlaytimeCache;
 import de.voicecrack.voiceNationLobby.managers.CoreMessagingBridge;
 import de.voicecrack.voiceNationLobby.util.LobbyText;
 import me.clip.placeholderapi.expansion.PlaceholderExpansion;
@@ -12,10 +13,7 @@ import org.bukkit.scheduler.BukkitTask;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
 
@@ -23,18 +21,18 @@ public final class VoiceNationLobbyExpansion extends PlaceholderExpansion {
     private final JavaPlugin plugin;
     private final DatabaseManager database;
     private final CoreMessagingBridge messaging;
+    private final PlaytimeCache playtimeCache;
     private final AtomicBoolean refreshInProgress = new AtomicBoolean();
-    private final ConcurrentMap<UUID, Long> playtimeCache = new ConcurrentHashMap<>();
-    private final ConcurrentMap<UUID, Long> playtimeRefreshAt = new ConcurrentHashMap<>();
-    private final Set<UUID> playtimeRefreshInProgress = ConcurrentHashMap.newKeySet();
     private volatile DatabaseManager.LeaderboardSnapshot leaderboardCache =
             new DatabaseManager.LeaderboardSnapshot(List.of(), Map.of());
     private final BukkitTask refreshTask;
 
-    public VoiceNationLobbyExpansion(JavaPlugin plugin, DatabaseManager database, CoreMessagingBridge messaging) {
+    public VoiceNationLobbyExpansion(JavaPlugin plugin, DatabaseManager database, CoreMessagingBridge messaging,
+                                     PlaytimeCache playtimeCache) {
         this.plugin = plugin;
         this.database = database;
         this.messaging = messaging;
+        this.playtimeCache = playtimeCache;
         refreshTask = Bukkit.getScheduler().runTaskTimer(plugin, this::refreshCache, 1L, 200L);
     }
 
@@ -93,9 +91,6 @@ public final class VoiceNationLobbyExpansion extends PlaceholderExpansion {
 
     public void shutdown() {
         refreshTask.cancel();
-        playtimeCache.clear();
-        playtimeRefreshAt.clear();
-        playtimeRefreshInProgress.clear();
     }
 
     private String leaderboardLine(List<DatabaseManager.LeaderboardEntry> entries, String rankText,
@@ -137,23 +132,7 @@ public final class VoiceNationLobbyExpansion extends PlaceholderExpansion {
 
     private long cachedPlaytime(OfflinePlayer player) {
         UUID uuid = player == null ? null : player.getUniqueId();
-        if (uuid == null) return 0;
-        long now = System.currentTimeMillis();
-        if (now >= playtimeRefreshAt.getOrDefault(uuid, 0L)
-                && playtimeRefreshInProgress.add(uuid)) {
-            playtimeRefreshAt.put(uuid, now + 30_000);
-            database.playtime(uuid).whenComplete((seconds, failure) -> {
-                playtimeRefreshInProgress.remove(uuid);
-                if (failure != null) {
-                    plugin.getLogger().log(Level.WARNING,
-                            "Could not refresh network playtime for " + uuid + ".", failure);
-                    playtimeRefreshAt.put(uuid, System.currentTimeMillis() + 10_000);
-                } else {
-                    playtimeCache.put(uuid, Math.max(0, seconds));
-                }
-            });
-        }
-        return playtimeCache.getOrDefault(uuid, 0L);
+        return playtimeCache.seconds(uuid);
     }
 
     private long onlineCount(String prefix) {

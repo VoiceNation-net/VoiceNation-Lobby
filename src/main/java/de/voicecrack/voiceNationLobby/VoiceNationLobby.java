@@ -18,6 +18,7 @@ import de.voicecrack.voiceNationLobby.managers.GuiManager;
 import de.voicecrack.voiceNationLobby.managers.HotbarManager;
 import de.voicecrack.voiceNationLobby.managers.LampAnimator;
 import de.voicecrack.voiceNationLobby.integrations.TabHook;
+import de.voicecrack.voiceNationLobby.integrations.PlaytimeCache;
 import de.voicecrack.voiceNationLobby.expansions.VoiceNationLobbyExpansion;
 import me.clip.placeholderapi.PlaceholderAPI;
 import org.bukkit.Bukkit;
@@ -47,10 +48,11 @@ import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 
 public final class VoiceNationLobby extends JavaPlugin implements Listener {
-    private static final long PLAYTIME_SYNC_INTERVAL_TICKS = 5 * 60 * 20L;
+    private static final long PLAYTIME_SYNC_INTERVAL_TICKS = 60L * 20L;
 
     private LobbyConfig lobbyConfig;
     private DatabaseManager databaseManager;
+    private PlaytimeCache playtimeCache;
     private LampAnimator lampAnimator;
     private CoreMessagingBridge messaging;
     private AdminSpectateManager adminSpectateManager;
@@ -68,6 +70,7 @@ public final class VoiceNationLobby extends JavaPlugin implements Listener {
         lobbyConfig = new LobbyConfig(this);
         lobbyConfig.warnIfLobbyWorldDiffersFromMainWorld();
         databaseManager = new DatabaseManager(lobbyConfig, this::setPlayerServer);
+        playtimeCache = new PlaytimeCache(this, databaseManager);
         messaging = new CoreMessagingBridge(this, lobbyConfig, this::getPapiPlaytimeSeconds);
         messaging.setServerCountsUpdateListener(this::refreshFancyHolograms);
         HotbarManager hotbarManager = new HotbarManager(this, lobbyConfig, databaseManager);
@@ -113,13 +116,13 @@ public final class VoiceNationLobby extends JavaPlugin implements Listener {
                 .setExecutor(new LobbyActionCommand(lobbyConfig, messaging, guiManager));
 
         if (Bukkit.getPluginManager().isPluginEnabled("PlaceholderAPI")) {
-            placeholderExpansion = new VoiceNationLobbyExpansion(this, databaseManager, messaging);
+            placeholderExpansion = new VoiceNationLobbyExpansion(this, databaseManager, messaging, playtimeCache);
             if (!placeholderExpansion.register()) {
                 getLogger().warning("Could not register the VoiceNation PlaceholderAPI expansion.");
             }
         }
         if (Bukkit.getPluginManager().isPluginEnabled("TAB")) {
-            tabHook = new TabHook(this, databaseManager);
+            tabHook = new TabHook(this, databaseManager, playtimeCache);
             tabHook.register();
         }
 
@@ -151,6 +154,7 @@ public final class VoiceNationLobby extends JavaPlugin implements Listener {
             placeholderExpansion.unregister();
         }
         if (tabHook != null) tabHook.close();
+        if (playtimeCache != null) playtimeCache.shutdown();
         if (lampAnimator != null) lampAnimator.stop();
         if (playtimeSyncTask != null) playtimeSyncTask.cancel();
         if (serverCountsTask != null) serverCountsTask.cancel();
@@ -170,6 +174,7 @@ public final class VoiceNationLobby extends JavaPlugin implements Listener {
 
     @EventHandler
     public void onPlayerJoin(PlayerJoinEvent event) {
+        if (playtimeCache != null) playtimeCache.refresh(event.getPlayer().getUniqueId());
         synchronizePlaytime(event.getPlayer());
         requestServerCounts();
     }

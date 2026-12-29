@@ -178,6 +178,24 @@ public final class DatabaseManager implements AutoCloseable {
         });
     }
 
+    public CompletableFuture<Long> otherServerPlaytime(UUID uuid) {
+        return start().thenApplyAsync(ignored -> {
+            try (Connection connection = source.getConnection();
+                 PreparedStatement statement = connection.prepareStatement(
+                         "SELECT COALESCE(SUM(seconds), 0) FROM vn_server_playtime "
+                                 + "WHERE uuid=? AND server_name <> ?")) {
+                statement.setString(1, uuid.toString());
+                statement.setString(2, config.serverName());
+                try (ResultSet result = statement.executeQuery()) {
+                    if (!result.next()) throw new SQLException("Other-server playtime query returned no result.");
+                    return result.getLong(1);
+                }
+            } catch (SQLException exception) {
+                throw new CompletionException(exception);
+            }
+        });
+    }
+
     public CompletableFuture<Void> backfillOfflinePlaytimes(Map<UUID, Long> playtimes) {
         Map<UUID, Long> snapshot = Map.copyOf(playtimes);
         if (snapshot.isEmpty()) return CompletableFuture.completedFuture(null);
