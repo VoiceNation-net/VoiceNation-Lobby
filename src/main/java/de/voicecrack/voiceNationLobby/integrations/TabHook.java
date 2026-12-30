@@ -2,26 +2,24 @@ package de.voicecrack.voiceNationLobby.integrations;
 
 import de.voicecrack.voiceNationLobby.database.DatabaseManager;
 import de.voicecrack.voiceNationLobby.util.LobbyText;
-import me.neznamy.tab.api.TabAPI;
-import me.neznamy.tab.api.TabPlayer;
-import me.neznamy.tab.api.placeholder.PlaceholderManager;
-import me.neznamy.tab.api.placeholder.PlayerPlaceholder;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Function;
 import java.util.logging.Level;
 
 public final class TabHook implements AutoCloseable {
+    private static final String TAB_API_CLASS = "me.neznamy.tab.api.TabAPI";
+
     private final JavaPlugin plugin;
     private final DatabaseManager database;
     private final PlaytimeCache playtimeCache;
-    private final List<PlayerPlaceholder> placeholders = new ArrayList<>();
     private volatile DatabaseManager.LeaderboardSnapshot leaderboard =
             new DatabaseManager.LeaderboardSnapshot(List.of(), java.util.Map.of());
     private volatile long leaderboardRefreshAt;
     private volatile boolean closed;
-    private PlaceholderManager manager;
+    private AutoCloseable registration;
 
     public TabHook(JavaPlugin plugin, DatabaseManager database, PlaytimeCache playtimeCache) {
         this.plugin = plugin;
@@ -29,22 +27,18 @@ public final class TabHook implements AutoCloseable {
         this.playtimeCache = playtimeCache;
     }
 
-    public void register() {
-        if (manager != null) throw new IllegalStateException("Lobby TAB placeholders are already registered.");
-        TabAPI api = TabAPI.getInstance();
-        if (api == null) throw new IllegalStateException("TAB is enabled but its API is unavailable.");
-        manager = api.getPlaceholderManager();
-        register("%voicenation_playtime%", player -> formatPlaytime(playtimeCache.seconds(player.getUniqueId())));
-        register("%voicenation_playtime_seconds%", player -> Long.toString(playtimeCache.seconds(player.getUniqueId())));
-        for (int rank = 1; rank <= 10; rank++) {
-            int place = rank;
-            register("%voicenation_lb_playtime_" + rank + "%", player -> leaderboardLine(place));
+    public boolean register() {
+        if (registration != null) throw new IllegalStateException("Lobby TAB placeholders are already registered.");
+        if (!isTabApiAvailable()) return false;
+        try {
+            registration = TabApiRegistration.register(plugin, playtimeCache, this::leaderboardLine);
+            return registration != null;
+        } catch (RuntimeException | LinkageError failure) {
+            plugin.getLogger().log(Level.FINE,
+                    "TAB API is unavailable on this backend; TAB-Bridge will use PlaceholderAPI placeholders.",
+                    failure);
+            return false;
         }
-        refreshLeaderboard();
-    }
-
-    private void register(String identifier, java.util.function.Function<TabPlayer, String> value) {
-        placeholders.add(manager.registerPlayerPlaceholder(identifier, 1000, value));
     }
 
     private String leaderboardLine(int rank) {
@@ -71,7 +65,7 @@ public final class TabHook implements AutoCloseable {
         });
     }
 
-    private String formatPlaytime(long totalSeconds) {
+    private static String formatPlaytime(long totalSeconds) {
         long seconds = Math.max(0, totalSeconds);
         return seconds / 3600 + "h " + seconds % 3600 / 60 + "m";
     }
@@ -79,17 +73,80 @@ public final class TabHook implements AutoCloseable {
     @Override
     public void close() {
         closed = true;
-        if (manager != null) {
-            for (PlayerPlaceholder placeholder : placeholders) {
-                try {
-                    manager.unregisterPlaceholder(placeholder);
-                } catch (RuntimeException exception) {
-                    plugin.getLogger().log(Level.WARNING, "Could not unregister TAB placeholder "
-                            + placeholder.getIdentifier() + ".", exception);
-                }
+        AutoCloseable current = registration;
+        registration = null;
+        if (current != null) {
+            try {
+                current.close();
+            } catch (Exception | LinkageError failure) {
+                plugin.getLogger().log(Level.WARNING, "Could not unregister Lobby TAB placeholders.", failure);
             }
         }
-        placeholders.clear();
-        manager = null;
+    }
+
+    private boolean isTabApiAvailable() {
+        try {
+            Class.forName(TAB_API_CLASS, false, TabHook.class.getClassLoader());
+            return true;
+        } catch (ClassNotFoundException | LinkageError failure) {
+            plugin.getLogger().log(Level.FINE,
+                    "TAB API is unavailable on this backend; TAB-Bridge will use PlaceholderAPI placeholders.",
+                    failure);
+            return false;
+        }
+    }
+
+    private static final class TabApiRegistration implements AutoCloseable {
+        private final JavaPlugin plugin;
+        private final me.neznamy.tab.api.placeholder.PlaceholderManager manager;
+        private final List<me.neznamy.tab.api.placeholder.PlayerPlaceholder> placeholders = new ArrayList<>();
+
+        private TabApiRegistration(JavaPlugin plugin,
+                                   me.neznamy.tab.api.placeholder.PlaceholderManager manager) {
+            this.plugin = plugin;
+            this.manager = manager;
+        }
+
+        private static TabApiRegistration register(JavaPlugin plugin, PlaytimeCache playtimeCache,
+                                                   Function<Integer, String> leaderboardLine) {
+            me.neznamy.tab.api.TabAPI api = me.neznamy.tab.api.TabAPI.getInstance();
+            if (api == null) return null;
+            TabApiRegistration registration = new TabApiRegistration(plugin, api.getPlaceholderManager());
+            try {
+                registration.register("%voicenation_playtime%",
+                        player -> formatPlaytime(playtimeCache.seconds(player.getUniqueId())));
+                registration.register("%voicenation_playtime_seconds%",
+                        player -> Long.toString(playtimeCache.seconds(player.getUniqueId())));
+                registration.register("%voicenation_manhunt_role_order%", player -> "4");
+                registration.register("%voicenation_manhunt_tab_prefix%", player -> "");
+                for (int rank = 1; rank <= 10; rank++) {
+                    int place = rank;
+                    registration.register("%voicenation_lb_playtime_" + rank + "%",
+                            player -> leaderboardLine.apply(place));
+                }
+                return registration;
+            } catch (RuntimeException | LinkageError failure) {
+                registration.close();
+                throw failure;
+            }
+        }
+
+        private void register(String identifier,
+                              Function<me.neznamy.tab.api.TabPlayer, String> value) {
+            placeholders.add(manager.registerPlayerPlaceholder(identifier, 1000, value));
+        }
+
+        @Override
+        public void close() {
+            for (me.neznamy.tab.api.placeholder.PlayerPlaceholder placeholder : placeholders) {
+                try {
+                    manager.unregisterPlaceholder(placeholder);
+                } catch (RuntimeException | LinkageError failure) {
+                    plugin.getLogger().log(Level.WARNING, "Could not unregister TAB placeholder "
+                            + placeholder.getIdentifier() + ".", failure);
+                }
+            }
+            placeholders.clear();
+        }
     }
 }

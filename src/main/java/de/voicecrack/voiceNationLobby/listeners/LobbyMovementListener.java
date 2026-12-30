@@ -4,6 +4,7 @@ import de.voicecrack.voiceNationLobby.config.LobbyConfig;
 import de.voicecrack.voiceNationLobby.database.DatabaseManager;
 import de.voicecrack.voiceNationLobby.managers.CoreMessagingBridge;
 import de.voicecrack.voiceNationLobby.managers.HotbarManager;
+import de.voicecrack.voiceNationLobby.util.RankMessageFormatter;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Particle;
@@ -51,7 +52,7 @@ public final class LobbyMovementListener implements Listener {
     @EventHandler
     public void onJoin(PlayerJoinEvent event) {
         Player player = event.getPlayer();
-        event.joinMessage(null);
+        event.joinMessage(RankMessageFormatter.joined(plugin, player));
         player.teleport(config.spawnLocation());
         player.setGameMode(GameMode.SURVIVAL);
         player.setHealth(player.getAttribute(org.bukkit.attribute.Attribute.MAX_HEALTH).getValue());
@@ -75,8 +76,8 @@ public final class LobbyMovementListener implements Listener {
 
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
-        event.quitMessage(null);
         Player player = event.getPlayer();
+        event.quitMessage(RankMessageFormatter.left(plugin, player));
         doubleJumpReady.remove(player.getUniqueId());
         doubleJumpLaunchedAt.remove(player.getUniqueId());
         jumpPadCooldown.remove(player.getUniqueId());

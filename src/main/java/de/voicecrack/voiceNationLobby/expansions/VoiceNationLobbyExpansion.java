@@ -77,6 +77,8 @@ public final class VoiceNationLobbyExpansion extends PlaceholderExpansion {
             return leaderboardLine(entries, normalized.substring(separator + 1), false);
         }
         if (normalized.equals("online_total")) return Integer.toString(messaging.proxyPlayerCount());
+        if (normalized.equals("manhunt_role_order")) return "4";
+        if (normalized.equals("manhunt_tab_prefix")) return "";
         if (normalized.startsWith("online_group_")) {
             String prefix = normalized.substring("online_group_".length()).trim();
             return prefix.isEmpty() ? null : Long.toString(onlineCount(prefix));

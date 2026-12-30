@@ -4,7 +4,7 @@ plugins {
 }
 
 group = providers.gradleProperty("group").get()
-version = "1.7.4"
+version = "1.9.0"
 
 repositories {
     mavenCentral()
@@ -20,6 +20,7 @@ dependencies {
     compileOnly("org.geysermc.floodgate:api:2.2.3-SNAPSHOT")
     compileOnly("me.clip:placeholderapi:2.11.6")
     compileOnly("com.github.NEZNAMY:TAB-API:6.3.0")
+    compileOnly("net.luckperms:api:5.4")
 
     implementation("com.zaxxer:HikariCP:6.2.1")
     implementation("org.mariadb.jdbc:mariadb-java-client:3.5.1")

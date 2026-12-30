@@ -30,6 +30,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.server.PluginEnableEvent;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
@@ -121,10 +122,7 @@ public final class VoiceNationLobby extends JavaPlugin implements Listener {
                 getLogger().warning("Could not register the VoiceNation PlaceholderAPI expansion.");
             }
         }
-        if (Bukkit.getPluginManager().isPluginEnabled("TAB")) {
-            tabHook = new TabHook(this, databaseManager, playtimeCache);
-            tabHook.register();
-        }
+        registerTabHookIfAvailable();
 
         playtimeSyncTask = getServer().getScheduler().runTaskTimer(this, () ->
                 Bukkit.getOnlinePlayers().forEach(this::synchronizePlaytime),
@@ -182,6 +180,26 @@ public final class VoiceNationLobby extends JavaPlugin implements Listener {
     @EventHandler
     public void onPlayerQuit(PlayerQuitEvent event) {
         synchronizePlaytime(event.getPlayer());
+    }
+
+    @EventHandler
+    public void onPluginEnable(PluginEnableEvent event) {
+        String pluginName = event.getPlugin().getName();
+        if (pluginName.equalsIgnoreCase("TAB") || pluginName.equalsIgnoreCase("TAB-Bridge")) {
+            registerTabHookIfAvailable();
+        }
+    }
+
+    private void registerTabHookIfAvailable() {
+        if (tabHook != null || databaseManager == null || playtimeCache == null) return;
+        if (!Bukkit.getPluginManager().isPluginEnabled("TAB")
+                && !Bukkit.getPluginManager().isPluginEnabled("TAB-Bridge")) return;
+        TabHook candidate = new TabHook(this, databaseManager, playtimeCache);
+        if (candidate.register()) {
+            tabHook = candidate;
+        } else {
+            candidate.close();
+        }
     }
 
     private void requestServerCounts() {
