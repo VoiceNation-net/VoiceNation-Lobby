@@ -26,6 +26,7 @@ public final class LobbyConfig {
         plugin.getConfig().addDefault("spawn.yaw", 0.0);
         plugin.getConfig().addDefault("spawn.pitch", 0.0);
         plugin.getConfig().addDefault("spawn.void-y", 0.0);
+        plugin.getConfig().addDefault("jump-pads.max-height-offset", 0.25);
         plugin.getConfig().addDefault("lobby-world",
                 plugin.getConfig().getString("spawn.world", "world"));
         plugin.getConfig().addDefault("lobby-worlds", List.of());
@@ -113,6 +114,10 @@ public final class LobbyConfig {
 
     public long jumpPadCooldownMillis() {
         return plugin.getConfig().getLong("jump-pad.cooldown-ms", 800);
+    }
+
+    public double jumpPadMaxHeightOffset() {
+        return plugin.getConfig().getDouble("jump-pads.max-height-offset", 0.25);
     }
 
     public double voidY() {

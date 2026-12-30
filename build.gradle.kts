@@ -4,7 +4,7 @@ plugins {
 }
 
 group = providers.gradleProperty("group").get()
-version = "1.4.9"
+version = "1.7.4"
 
 repositories {
     mavenCentral()

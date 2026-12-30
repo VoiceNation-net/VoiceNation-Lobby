@@ -89,7 +89,8 @@ public final class LobbyMovementListener implements Listener {
     public void onPhysicalInteract(PlayerInteractEvent event) {
         if (event.getAction() == Action.PHYSICAL && config.isLobby(event.getPlayer().getWorld())
                 && config.isJumpPad(event.getClickedBlock())) {
-            launchFromJumpPad(event.getPlayer());
+            Player player = event.getPlayer();
+            launchFromJumpPad(player, event.getClickedBlock(), player.getLocation());
         }
     }
 
@@ -140,10 +141,10 @@ public final class LobbyMovementListener implements Listener {
                 player.setAllowFlight(true);
             }
         }
-        if (sameBlock(event)) return;
-        if (config.isLobby(player.getWorld())
-                && config.isJumpPad(event.getTo().clone().subtract(0, 1, 0).getBlock())) {
-            launchFromJumpPad(player);
+        if (sameBlock(event) || !config.isLobby(player.getWorld())) return;
+        Block plate = jumpPadAt(event.getTo());
+        if (plate != null) {
+            launchFromJumpPad(player, plate, event.getTo());
         }
     }
 
@@ -167,7 +168,18 @@ public final class LobbyMovementListener implements Listener {
                 && event.getFrom().getBlockZ() == event.getTo().getBlockZ();
     }
 
-    private void launchFromJumpPad(Player player) {
+    private Block jumpPadAt(org.bukkit.Location location) {
+        Block block = location.getBlock();
+        if (config.isJumpPad(block)) return block;
+        Block slightlyAbove = location.clone().add(0, 0.06, 0).getBlock();
+        return config.isJumpPad(slightlyAbove) ? slightlyAbove : null;
+    }
+
+    private void launchFromJumpPad(Player player, Block plateBlock, org.bukkit.Location playerLocation) {
+        if (player.getGameMode() == GameMode.SPECTATOR || !config.isJumpPad(plateBlock)) return;
+        double relativeY = playerLocation.getY() - plateBlock.getY();
+        if (relativeY < -0.05 || relativeY > config.jumpPadMaxHeightOffset()) return;
+
         long now = System.currentTimeMillis();
         Long previous = jumpPadCooldown.get(player.getUniqueId());
         if (previous != null && now - previous < config.jumpPadCooldownMillis()) return;

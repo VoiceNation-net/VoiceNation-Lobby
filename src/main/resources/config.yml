@@ -47,6 +47,9 @@ jump-pad:
   up-power: 0.85
   cooldown-ms: 800
 
+jump-pads:
+  max-height-offset: 0.25
+
 lamps:
   enabled: true
   step-ticks: 4
