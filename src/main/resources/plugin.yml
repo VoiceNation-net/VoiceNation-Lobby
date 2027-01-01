@@ -27,7 +27,14 @@ commands:
   lobbyaction:
     description: Execute a FancyNpcs lobby click action
     usage: /lobbyaction <server|gui> <target>
+  vnlobby:
+    description: Reload VoiceNation-Lobby configuration
+    usage: /vnlobby reload
+    permission: voicenation.lobby.admin
 permissions:
+  voicenation.lobby.admin:
+    description: Allows reloading lobby configuration
+    default: op
   voicenation.command.uuid:
     description: Allows checking player UUIDs
     default: op

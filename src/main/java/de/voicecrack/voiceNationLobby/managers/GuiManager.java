@@ -2,6 +2,7 @@ package de.voicecrack.voiceNationLobby.managers;
 
 import de.voicecrack.voiceNationLobby.config.LobbyConfig;
 import de.voicecrack.voiceNationLobby.database.DatabaseManager;
+import de.voicecrack.voiceNationLobby.gui.GuiTitleBuilder;
 import de.voicecrack.voiceNationLobby.gui.VoiceNationGuiHolder;
 import de.voicecrack.voiceNationLobby.util.LobbyItems;
 import de.voicecrack.voiceNationLobby.util.LobbyText;
@@ -41,14 +42,16 @@ public final class GuiManager {
     private final LobbyConfig config;
     private final DatabaseManager database;
     private final CoreMessagingBridge messaging;
+    private final GuiTitleBuilder titleBuilder;
     private final Map<UUID, PendingReasonSession> pendingReasonSessions = new ConcurrentHashMap<>();
 
     public GuiManager(JavaPlugin plugin, LobbyConfig config, DatabaseManager database,
-                      CoreMessagingBridge messaging) {
+                      CoreMessagingBridge messaging, GuiTitleBuilder titleBuilder) {
         this.plugin = plugin;
         this.config = config;
         this.database = database;
         this.messaging = messaging;
+        this.titleBuilder = titleBuilder;
     }
 
     public static net.kyori.adventure.text.Component cleanMiniMessage(String input) {
@@ -110,10 +113,11 @@ public final class GuiManager {
             }
             VoiceNationGuiHolder holder = new VoiceNationGuiHolder(GuiType.REWARDS, Map.of());
             Inventory inventory = Bukkit.createInventory(holder, 27,
-                    cleanMiniMessage("<#E03CE0>Daily Rewards</#E03CE0>"));
+                    titleBuilder.build(player, GuiType.REWARDS, "<#E03CE0>Daily Rewards</#E03CE0>"));
             holder.setInventory(inventory);
             fillFrame(inventory);
             inventory.setItem(13, item(Material.EMERALD, "<#FF55FF>Daily Reward</#FF55FF>", lore));
+            titleBuilder.applyCustomModelData(inventory, GuiType.REWARDS);
             player.openInventory(inventory);
         })).exceptionally(error -> {
             plugin.getLogger().log(Level.WARNING, "Could not load daily reward for " + player.getName(), error);
@@ -154,7 +158,8 @@ public final class GuiManager {
         }
         VoiceNationGuiHolder holder = new VoiceNationGuiHolder(GuiType.PUNISH_CATEGORIES, data);
         Inventory inventory = Bukkit.createInventory(holder, 27,
-                cleanMiniMessage("<#E03CE0>Punish: <white>" + escape(targetName)));
+                titleBuilder.build(player, GuiType.PUNISH_CATEGORIES,
+                        "<#E03CE0>Punish: <white>" + escape(targetName)));
         holder.setInventory(inventory);
         fillFrame(inventory);
         String[] categories = {"chat_minor", "toxicity", "advertising", "bugusing", "cheating", "ban_evasion"};
@@ -165,6 +170,7 @@ public final class GuiManager {
                     List.of("<gray>Click to enter a reason")));
         }
         inventory.setItem(16, item(Material.BARRIER, "<red>Deny Report (No Violation)</red>", List.of()));
+        titleBuilder.applyCustomModelData(inventory, GuiType.PUNISH_CATEGORIES);
         player.openInventory(inventory);
     }
 
@@ -201,7 +207,7 @@ public final class GuiManager {
             player.closeInventory();
         }
         AnvilView view = MenuType.ANVIL.builder()
-                .title(cleanMiniMessage(title))
+                .title(titleBuilder.build(player, "reason-input", title))
                 .build(player);
         pendingReasonSessions.put(playerId, session);
         ItemStack paper = new ItemStack(Material.PAPER);
@@ -211,6 +217,7 @@ public final class GuiManager {
         AnvilInventory inventory = view.getTopInventory();
         inventory.setFirstItem(paper);
         view.setRepairCost(0);
+        titleBuilder.applyCustomModelData(inventory, "reason-input");
         player.openInventory(view);
     }
 
@@ -324,7 +331,8 @@ public final class GuiManager {
         VoiceNationGuiHolder holder = new VoiceNationGuiHolder(GuiType.REPORT_TYPE,
                 Map.of("targetUuid", targetUuid, "targetName", targetName));
         Inventory inventory = Bukkit.createInventory(holder, 27,
-                cleanMiniMessage("<#FF55FF>Report: <white>" + escape(targetName)));
+                titleBuilder.build(player, GuiType.REPORT_TYPE,
+                        "<#FF55FF>Report: <white>" + escape(targetName)));
         holder.setInventory(inventory);
         fillFrame(inventory);
         inventory.setItem(11, item(Material.PAPER, "<#FF55FF>Chat Report",
@@ -332,6 +340,7 @@ public final class GuiManager {
         inventory.setItem(15, item(Material.IRON_SWORD, "<#E03CE0>Gameplay Report",
                 List.of("<gray>Report gameplay behavior")));
         inventory.setItem(22, item(Material.BARRIER, "<red>Cancel", List.of()));
+        titleBuilder.applyCustomModelData(inventory, GuiType.REPORT_TYPE);
         player.openInventory(inventory);
     }
 
@@ -340,7 +349,7 @@ public final class GuiManager {
         VoiceNationGuiHolder holder = new VoiceNationGuiHolder(GuiType.REPORT_REVIEW,
                 Map.of("reportId", reportId, "targetName", target));
         Inventory inventory = Bukkit.createInventory(holder, 27,
-                cleanMiniMessage("<#FF55FF>Review Report</#FF55FF>"));
+                titleBuilder.build(player, GuiType.REPORT_REVIEW, "<#FF55FF>Review Report</#FF55FF>"));
         holder.setInventory(inventory);
         fillFrame(inventory);
         inventory.setItem(4, item(Material.PAPER, "<#FF55FF>Report " + reportId + "</#FF55FF>",
@@ -357,6 +366,7 @@ public final class GuiManager {
         }
         inventory.setItem(16, item(Material.BARRIER, "<red>Deny Report (No Violation)</red>",
                 List.of("<gray>Close this report without punishment")));
+        titleBuilder.applyCustomModelData(inventory, GuiType.REPORT_REVIEW);
         player.openInventory(inventory);
     }
 
@@ -398,7 +408,8 @@ public final class GuiManager {
         data.put("leader", leader);
         data.put("private", privateMode);
         VoiceNationGuiHolder holder = new VoiceNationGuiHolder(GuiType.PARTY, data);
-        Inventory inventory = Bukkit.createInventory(holder, 27, cleanMiniMessage("<#FF55FF>Party</#FF55FF>"));
+        Inventory inventory = Bukkit.createInventory(holder, 27,
+                titleBuilder.build(player, GuiType.PARTY, "<#FF55FF>Party</#FF55FF>"));
         holder.setInventory(inventory);
         fillFrame(inventory);
         int start = page * 7;
@@ -414,6 +425,7 @@ public final class GuiManager {
         if (start + visible < members.size()) {
             inventory.setItem(26, item(Material.ARROW, "<#FF55FF>Next Page</#FF55FF>", List.of()));
         }
+        titleBuilder.applyCustomModelData(inventory, GuiType.PARTY);
         player.openInventory(inventory);
     }
 
@@ -518,7 +530,10 @@ public final class GuiManager {
             int firstSlot = (int) holder.data().get("firstSlot");
             int visible = Math.min(7, Math.max(0, rows.size() - page * 7));
             for (int i = 0; i < visible; i++) {
-                inventory.setItem(firstSlot + i, lobbyItem(rows.get(page * 7 + i)));
+                ItemStack item = lobbyItem(rows.get(page * 7 + i));
+                titleBuilder.applyCustomModelData(item, GuiType.LOBBY_SELECTOR,
+                        "slot-" + (firstSlot + i));
+                inventory.setItem(firstSlot + i, item);
             }
         }
     }
@@ -602,7 +617,7 @@ public final class GuiManager {
         VoiceNationGuiHolder holder = new VoiceNationGuiHolder(type, data);
         String title = type == GuiType.NAVIGATOR
                 ? "<#FF55FF>Navigator</#FF55FF>" : "<#FF55FF>Lobby Selector</#FF55FF>";
-        Inventory inventory = Bukkit.createInventory(holder, 27, cleanMiniMessage(title));
+        Inventory inventory = Bukkit.createInventory(holder, 27, titleBuilder.build(player, type, title));
         holder.setInventory(inventory);
         fillFrame(inventory);
         for (int i = 0; i < visible; i++) inventory.setItem(firstSlot + i, itemFactory.create(rows.get(start + i)));
@@ -611,6 +626,7 @@ public final class GuiManager {
         if (start + visible < rows.size()) {
             inventory.setItem(26, item(Material.ARROW, "<#FF55FF>Next Page</#FF55FF>", List.of()));
         }
+        titleBuilder.applyCustomModelData(inventory, type);
         player.openInventory(inventory);
     }
 
@@ -637,6 +653,7 @@ public final class GuiManager {
         if (start + 36 < entries.size()) {
             inventory.setItem(44, item(Material.ARROW, "<#FF55FF>Next Page</#FF55FF>", List.of()));
         }
+        titleBuilder.applyCustomModelData(inventory, type);
         player.openInventory(inventory);
     }
 
@@ -793,9 +810,11 @@ public final class GuiManager {
         } else if (slot == 20) {
             boolean privateMode = !(boolean) data.getOrDefault("private", false);
             data.put("private", privateMode);
-            holder.getInventory().setItem(20, item(Material.LEVER, "<#FF55FF>Private Mode: "
+            ItemStack privacyButton = item(Material.LEVER, "<#FF55FF>Private Mode: "
                             + (privateMode ? "<green>Enabled" : "<red>Disabled"),
-                    List.of("<gray>Click to change party privacy")));
+                    List.of("<gray>Click to change party privacy"));
+            titleBuilder.applyCustomModelData(privacyButton, GuiType.PARTY, "slot-20");
+            holder.getInventory().setItem(20, privacyButton);
             messaging.runCoreCommand(player, "party private");
             Bukkit.getScheduler().runTaskLater(plugin,
                     () -> messaging.sendCore(player, "PARTY_DATA_REQUEST", player.getUniqueId().toString()), 5L);

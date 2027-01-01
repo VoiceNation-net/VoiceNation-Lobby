@@ -1,6 +1,7 @@
 package de.voicecrack.voiceNationLobby.commands;
 
 import de.voicecrack.voiceNationLobby.config.LobbyConfig;
+import de.voicecrack.voiceNationLobby.gui.GuiTitleBuilder;
 import de.voicecrack.voiceNationLobby.gui.VoiceNationGuiHolder;
 import de.voicecrack.voiceNationLobby.managers.AdminSpectateManager;
 import de.voicecrack.voiceNationLobby.util.LobbyItems;
@@ -22,10 +23,13 @@ import static de.voicecrack.voiceNationLobby.gui.VoiceNationGuiHolder.GuiType;
 public final class AdminSpectateMenuCommand implements CommandExecutor {
     private final LobbyConfig config;
     private final AdminSpectateManager spectate;
+    private final GuiTitleBuilder titleBuilder;
 
-    public AdminSpectateMenuCommand(LobbyConfig config, AdminSpectateManager spectate) {
+    public AdminSpectateMenuCommand(LobbyConfig config, AdminSpectateManager spectate,
+                                    GuiTitleBuilder titleBuilder) {
         this.config = config;
         this.spectate = spectate;
+        this.titleBuilder = titleBuilder;
     }
 
     @Override
@@ -50,12 +54,14 @@ public final class AdminSpectateMenuCommand implements CommandExecutor {
     public void open(Player player) {
         VoiceNationGuiHolder holder = new VoiceNationGuiHolder(GuiType.ADMIN_SPECTATE, Map.of());
         Inventory inventory = Bukkit.createInventory(holder, 27,
-                LobbyText.cleanMiniMessage("<gradient:#E03CE0:#FF55FF>Admin Spectate Settings</gradient>"));
+                titleBuilder.build(player, GuiType.ADMIN_SPECTATE,
+                        "<gradient:#E03CE0:#FF55FF>Admin Spectate Settings</gradient>"));
         holder.setInventory(inventory);
         inventory.setItem(10, toggleItem(player, Material.GRASS_BLOCK, "Build", AdminSpectateManager.Option.BUILD));
         inventory.setItem(12, toggleItem(player, Material.DIAMOND_PICKAXE, "Break", AdminSpectateManager.Option.BREAK));
         inventory.setItem(14, toggleItem(player, Material.DROPPER, "Drop and pickup items", AdminSpectateManager.Option.DROP));
         inventory.setItem(16, toggleItem(player, Material.SLIME_BALL, "Collision", AdminSpectateManager.Option.COLLISION));
+        titleBuilder.applyCustomModelData(inventory, GuiType.ADMIN_SPECTATE);
         player.openInventory(inventory);
     }
 

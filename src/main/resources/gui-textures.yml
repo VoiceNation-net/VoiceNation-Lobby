@@ -1,0 +1,147 @@
+# VoiceNation-Lobby custom GUI textures.
+# Each menu is disabled by default, preserving its original MiniMessage inventory title.
+# Enable a menu only after its matching texture is included in the installed resource pack.
+#
+# font selects the font in the resource pack (voicenation:gui).
+# negative-space-prefix shifts the bitmap glyph; combine supported space glyphs to fine-tune.
+# glyph is unique to this Lobby GUI. title-color must remain #FFFFFF so the PNG is not tinted.
+# overlay-title is optional white text appended after the bitmap.
+#
+# Optional item custom model data is configured by inventory slot or under items.default.
+# For example:
+#   items:
+#     slot-13:
+#       custom-model-data: 1001
+# A value of 0 disables the override. Slots are counted from 0.
+
+server-navigator:
+  enabled: false
+  font: "voicenation:gui"
+  negative-space-prefix: "\uF808"
+  glyph: "\uE010"
+  title-color: "#FFFFFF"
+  overlay-title: ""
+  items:
+    default:
+      custom-model-data: 0
+
+friends:
+  enabled: false
+  font: "voicenation:gui"
+  negative-space-prefix: "\uF808"
+  glyph: "\uE011"
+  title-color: "#FFFFFF"
+  overlay-title: ""
+  items:
+    default:
+      custom-model-data: 0
+
+daily-rewards:
+  enabled: false
+  font: "voicenation:gui"
+  negative-space-prefix: "\uF808"
+  glyph: "\uE012"
+  title-color: "#FFFFFF"
+  overlay-title: ""
+  items:
+    default:
+      custom-model-data: 0
+
+lobby-selector:
+  enabled: false
+  font: "voicenation:gui"
+  negative-space-prefix: "\uF808"
+  glyph: "\uE013"
+  title-color: "#FFFFFF"
+  overlay-title: ""
+  items:
+    default:
+      custom-model-data: 0
+
+punish-players:
+  enabled: false
+  font: "voicenation:gui"
+  negative-space-prefix: "\uF808"
+  glyph: "\uE014"
+  title-color: "#FFFFFF"
+  overlay-title: ""
+  items:
+    default:
+      custom-model-data: 0
+
+punish-categories:
+  enabled: false
+  font: "voicenation:gui"
+  negative-space-prefix: "\uF808"
+  glyph: "\uE015"
+  title-color: "#FFFFFF"
+  overlay-title: ""
+  items:
+    default:
+      custom-model-data: 0
+
+report-players:
+  enabled: false
+  font: "voicenation:gui"
+  negative-space-prefix: "\uF808"
+  glyph: "\uE016"
+  title-color: "#FFFFFF"
+  overlay-title: ""
+  items:
+    default:
+      custom-model-data: 0
+
+report-type:
+  enabled: false
+  font: "voicenation:gui"
+  negative-space-prefix: "\uF808"
+  glyph: "\uE017"
+  title-color: "#FFFFFF"
+  overlay-title: ""
+  items:
+    default:
+      custom-model-data: 0
+
+report-review:
+  enabled: false
+  font: "voicenation:gui"
+  negative-space-prefix: "\uF808"
+  glyph: "\uE018"
+  title-color: "#FFFFFF"
+  overlay-title: ""
+  items:
+    default:
+      custom-model-data: 0
+
+party-menu:
+  enabled: false
+  font: "voicenation:gui"
+  negative-space-prefix: "\uF808"
+  glyph: "\uE019"
+  title-color: "#FFFFFF"
+  overlay-title: ""
+  items:
+    default:
+      custom-model-data: 0
+
+admin-spectate:
+  enabled: false
+  font: "voicenation:gui"
+  negative-space-prefix: "\uF808"
+  glyph: "\uE01A"
+  title-color: "#FFFFFF"
+  overlay-title: ""
+  items:
+    default:
+      custom-model-data: 0
+
+reason-input:
+  enabled: false
+  font: "voicenation:gui"
+  negative-space-prefix: "\uF808"
+  glyph: "\uE01B"
+  title-color: "#FFFFFF"
+  overlay-title: ""
+  items:
+    default:
+      custom-model-data: 0

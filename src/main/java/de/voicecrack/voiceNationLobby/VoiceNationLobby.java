@@ -2,11 +2,13 @@ package de.voicecrack.voiceNationLobby;
 
 import de.voicecrack.voiceNationLobby.commands.HotbarCommand;
 import de.voicecrack.voiceNationLobby.commands.InteractableCommand;
+import de.voicecrack.voiceNationLobby.commands.LobbyAdminCommand;
 import de.voicecrack.voiceNationLobby.commands.AdminSpectateMenuCommand;
 import de.voicecrack.voiceNationLobby.commands.LobbyActionCommand;
 import de.voicecrack.voiceNationLobby.commands.UuidCommand;
 import de.voicecrack.voiceNationLobby.config.LobbyConfig;
 import de.voicecrack.voiceNationLobby.database.DatabaseManager;
+import de.voicecrack.voiceNationLobby.gui.GuiTitleBuilder;
 import de.voicecrack.voiceNationLobby.listeners.GuiClickListener;
 import de.voicecrack.voiceNationLobby.listeners.AdminClientHelper;
 import de.voicecrack.voiceNationLobby.listeners.HotbarInteractListener;
@@ -52,6 +54,7 @@ public final class VoiceNationLobby extends JavaPlugin implements Listener {
     private static final long PLAYTIME_SYNC_INTERVAL_TICKS = 60L * 20L;
 
     private LobbyConfig lobbyConfig;
+    private GuiTitleBuilder guiTitleBuilder;
     private DatabaseManager databaseManager;
     private PlaytimeCache playtimeCache;
     private LampAnimator lampAnimator;
@@ -68,17 +71,19 @@ public final class VoiceNationLobby extends JavaPlugin implements Listener {
     @Override
     public void onEnable() {
         saveDefaultConfig();
+        saveResource("gui-textures.yml", false);
         lobbyConfig = new LobbyConfig(this);
         lobbyConfig.warnIfLobbyWorldDiffersFromMainWorld();
+        guiTitleBuilder = new GuiTitleBuilder(this);
         databaseManager = new DatabaseManager(lobbyConfig, this::setPlayerServer);
         playtimeCache = new PlaytimeCache(this, databaseManager);
         messaging = new CoreMessagingBridge(this, lobbyConfig, this::getPapiPlaytimeSeconds);
         messaging.setServerCountsUpdateListener(this::refreshFancyHolograms);
         HotbarManager hotbarManager = new HotbarManager(this, lobbyConfig, databaseManager);
-        GuiManager guiManager = new GuiManager(this, lobbyConfig, databaseManager, messaging);
+        GuiManager guiManager = new GuiManager(this, lobbyConfig, databaseManager, messaging, guiTitleBuilder);
         adminSpectateManager = new AdminSpectateManager(this, lobbyConfig);
         AdminSpectateMenuCommand adminSpectateMenu =
-                new AdminSpectateMenuCommand(lobbyConfig, adminSpectateManager);
+                new AdminSpectateMenuCommand(lobbyConfig, adminSpectateManager, guiTitleBuilder);
         messaging.setGuiManager(guiManager);
         messaging.setAdminSpectateManager(adminSpectateManager);
         messaging.registerChannels();
@@ -115,6 +120,11 @@ public final class VoiceNationLobby extends JavaPlugin implements Listener {
                 .setExecutor(adminSpectateMenu);
         Objects.requireNonNull(getCommand("lobbyaction"), "Missing /lobbyaction in plugin.yml")
                 .setExecutor(new LobbyActionCommand(lobbyConfig, messaging, guiManager));
+        PluginCommand lobbyAdminCommand = Objects.requireNonNull(getCommand("vnlobby"),
+                "Missing /vnlobby in plugin.yml");
+        LobbyAdminCommand lobbyAdminExecutor = new LobbyAdminCommand(this, lobbyConfig);
+        lobbyAdminCommand.setExecutor(lobbyAdminExecutor);
+        lobbyAdminCommand.setTabCompleter(lobbyAdminExecutor);
 
         if (Bukkit.getPluginManager().isPluginEnabled("PlaceholderAPI")) {
             placeholderExpansion = new VoiceNationLobbyExpansion(this, databaseManager, messaging, playtimeCache);
@@ -265,6 +275,19 @@ public final class VoiceNationLobby extends JavaPlugin implements Listener {
             }
         }
         return Math.max(0, player.getStatistic(Statistic.PLAY_ONE_MINUTE) / 20L);
+    }
+
+    public void reloadLobbyConfiguration() {
+        saveDefaultConfig();
+        saveResource("gui-textures.yml", false);
+        reloadConfig();
+        lobbyConfig.reload();
+        guiTitleBuilder.reload();
+        lobbyConfig.warnIfLobbyWorldDiffersFromMainWorld();
+        if (lampAnimator != null) {
+            lampAnimator.stop();
+            lampAnimator.start();
+        }
     }
 
     private void synchronizePlaytime(Player player) {

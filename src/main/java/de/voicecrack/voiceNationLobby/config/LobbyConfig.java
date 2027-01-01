@@ -15,7 +15,7 @@ public final class LobbyConfig {
             "<gradient:#E03CE0:#FF55FF><bold>VoiceNation</bold></gradient> <dark_gray>┃ <gray>";
 
     private final JavaPlugin plugin;
-    private final List<LampColumn> lampColumns;
+    private volatile List<LampColumn> lampColumns;
 
     public LobbyConfig(JavaPlugin plugin) {
         this.plugin = plugin;
@@ -33,6 +33,10 @@ public final class LobbyConfig {
         plugin.getConfig().addDefault("lamps.enabled", true);
         plugin.getConfig().options().copyDefaults(true);
         plugin.saveConfig();
+        lampColumns = loadLampColumns();
+    }
+
+    public void reload() {
         lampColumns = loadLampColumns();
     }
 
