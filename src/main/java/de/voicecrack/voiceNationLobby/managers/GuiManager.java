@@ -659,6 +659,9 @@ public final class GuiManager {
 
     private void fillFrame(Inventory inventory) {
         ItemStack pane = item(Material.BLACK_STAINED_GLASS_PANE, " ", List.of());
+        if (inventory.getHolder() instanceof VoiceNationGuiHolder holder) {
+            titleBuilder.hideFillerIfEnabled(pane, holder.type());
+        }
         int rows = inventory.getSize() / 9;
         for (int slot = 0; slot < inventory.getSize(); slot++) {
             int row = slot / 9;

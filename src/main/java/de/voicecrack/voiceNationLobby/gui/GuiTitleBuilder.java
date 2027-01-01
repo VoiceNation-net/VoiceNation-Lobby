@@ -4,6 +4,7 @@ import de.voicecrack.voiceNationLobby.util.LobbyText;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import org.bukkit.Material;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
@@ -21,6 +22,7 @@ import static de.voicecrack.voiceNationLobby.gui.VoiceNationGuiHolder.GuiType;
 public final class GuiTitleBuilder {
     private static final Key DEFAULT_FONT = Key.key("voicenation", "gui");
     private static final String DEFAULT_PREFIX = "\uF808";
+    private static final int TRANSPARENT_SLOT_MODEL_DATA = 1001;
     private static final Set<String> INVALID_COLOR_WARNINGS = ConcurrentHashMap.newKeySet();
 
     private final JavaPlugin plugin;
@@ -82,6 +84,7 @@ public final class GuiTitleBuilder {
     }
 
     private void applyCustomModelData(ItemStack item, String menuId, String itemId) {
+        if (isTransparentFiller(item, menuId)) return;
         int customModelData = textures.getInt(
                 menuId + ".items." + itemId + ".custom-model-data",
                 textures.getInt(menuId + ".items.default.custom-model-data", 0));
@@ -91,6 +94,27 @@ public final class GuiTitleBuilder {
         if (meta == null) return;
         meta.setCustomModelData(customModelData);
         item.setItemMeta(meta);
+    }
+
+    public void hideFillerIfEnabled(ItemStack item, GuiType guiType) {
+        hideFillerIfEnabled(item, menuId(guiType));
+    }
+
+    private void hideFillerIfEnabled(ItemStack item, String menuId) {
+        if (item == null || !textures.getBoolean(menuId + ".enabled", false)) return;
+        item.setType(Material.PAPER);
+        ItemMeta meta = item.getItemMeta();
+        if (meta == null) return;
+        meta.displayName(Component.empty());
+        meta.setCustomModelData(TRANSPARENT_SLOT_MODEL_DATA);
+        item.setItemMeta(meta);
+    }
+
+    private boolean isTransparentFiller(ItemStack item, String menuId) {
+        if (!textures.getBoolean(menuId + ".enabled", false) || item.getType() != Material.PAPER) return false;
+        ItemMeta meta = item.getItemMeta();
+        return meta != null && meta.hasCustomModelData()
+                && meta.getCustomModelData() == TRANSPARENT_SLOT_MODEL_DATA;
     }
 
     private String menuId(GuiType guiType) {
