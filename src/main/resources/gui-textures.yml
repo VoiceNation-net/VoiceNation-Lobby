@@ -11,7 +11,9 @@
 # For example:
 #   items:
 #     slot-13:
-#       custom-model-data: 1001
+#       custom-model-data: 1000
+# Custom Model Data 1001 is reserved for transparent paper and is never applied to
+# Paper buttons by the GUI helper.
 # A value of 0 disables the override. Slots are counted from 0.
 
 server-navigator:

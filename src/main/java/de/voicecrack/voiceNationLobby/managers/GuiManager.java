@@ -642,7 +642,7 @@ public final class GuiManager {
         data.put("title", title);
         if (reportId != null && !reportId.isBlank()) data.put("reportId", reportId);
         VoiceNationGuiHolder holder = new VoiceNationGuiHolder(type, data);
-        Inventory inventory = Bukkit.createInventory(holder, 45, cleanMiniMessage(title));
+        Inventory inventory = Bukkit.createInventory(holder, 45, titleBuilder.build(player, type, title));
         holder.setInventory(inventory);
         int start = Math.max(0, page) * 36;
         for (int i = start; i < Math.min(entries.size(), start + 36); i++) {
@@ -659,14 +659,15 @@ public final class GuiManager {
 
     private void fillFrame(Inventory inventory) {
         ItemStack pane = item(Material.BLACK_STAINED_GLASS_PANE, " ", List.of());
-        if (inventory.getHolder() instanceof VoiceNationGuiHolder holder) {
-            titleBuilder.hideFillerIfEnabled(pane, holder.type());
-        }
+        boolean customGuiEnabled = inventory.getHolder() instanceof VoiceNationGuiHolder holder
+                && titleBuilder.isEnabled(holder.type());
         int rows = inventory.getSize() / 9;
         for (int slot = 0; slot < inventory.getSize(); slot++) {
             int row = slot / 9;
             int column = slot % 9;
-            if (row == 0 || row == rows - 1 || column == 0 || column == 8) inventory.setItem(slot, pane.clone());
+            if (row == 0 || row == rows - 1 || column == 0 || column == 8) {
+                inventory.setItem(slot, customGuiEnabled ? null : pane.clone());
+            }
         }
     }
 
