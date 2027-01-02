@@ -72,7 +72,7 @@ public final class LobbyMovementListener implements Listener {
         messaging.setPlayerServer(player.getUniqueId(), config.currentLobby());
         doubleJumpReady.put(player.getUniqueId(), true);
         doubleJumpLaunchedAt.remove(player.getUniqueId());
-        Bukkit.getScheduler().runTaskLater(plugin, () -> refreshNpcSkins(player), 60L);
+        Bukkit.getScheduler().runTaskLaterAsynchronously(plugin, () -> refreshNpcSkins(player), 60L);
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
             if (player.isOnline()) hotbar.applyVisibilityToOnlinePlayers();
         }, 5L);
