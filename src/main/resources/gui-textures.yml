@@ -1,6 +1,6 @@
 # VoiceNation-Lobby custom GUI textures.
-# Each menu is disabled by default, preserving its original MiniMessage inventory title.
-# Enable a menu only after its matching texture is included in the installed resource pack.
+# All custom menus and item models are enabled by default.
+# config-version is used to activate these defaults in existing server-side config files.
 #
 # font selects the font in the resource pack (voicenation:gui).
 # negative-space-prefix shifts the bitmap glyph; combine supported space glyphs to fine-tune.
@@ -11,16 +11,19 @@
 # They are applied only while the matching GUI is enabled; otherwise vanilla
 # material icons remain unchanged. Slots are counted from 0.
 
+config-version: 2
+
 server-navigator:
-  enabled: false
+  enabled: true
   font: "voicenation:gui"
   negative-space-prefix: "\uF808"
   glyph: "\uE010"
+  single-page-glyph: "\uE022"
   title-color: "#FFFFFF"
   overlay-title: ""
   items:
     hotbar-navigator:
-      item-model: "voicenation:icon_manhunt"
+      item-model: "voicenation:icon_navigator"
     slot-10:
       item-model: "voicenation:icon_server"
     slot-11:
@@ -36,31 +39,32 @@ server-navigator:
     slot-16:
       item-model: "voicenation:icon_server"
     slot-18:
-      item-model: "voicenation:icon_previous"
+      item-model: "voicenation:icon_prev_page"
     slot-22:
-      item-model: "voicenation:icon_close"
+      item-model: "voicenation:icon_back"
     slot-26:
-      item-model: "voicenation:icon_next"
+      item-model: "voicenation:icon_next_page"
 
 friends:
-  enabled: false
+  enabled: true
   font: "voicenation:gui"
   negative-space-prefix: "\uF808"
   glyph: "\uE011"
+  single-page-glyph: "\uE023"
   title-color: "#FFFFFF"
   overlay-title: ""
   items:
     hotbar-friends:
       item-model: "voicenation:icon_friends"
     slot-36:
-      item-model: "voicenation:icon_previous"
+      item-model: "voicenation:icon_prev_page"
     slot-40:
       item-model: "voicenation:icon_close"
     slot-44:
-      item-model: "voicenation:icon_next"
+      item-model: "voicenation:icon_next_page"
 
 daily-rewards:
-  enabled: false
+  enabled: true
   font: "voicenation:gui"
   negative-space-prefix: "\uF808"
   glyph: "\uE012"
@@ -73,10 +77,11 @@ daily-rewards:
       item-model: "voicenation:icon_daily_reward"
 
 lobby-selector:
-  enabled: false
+  enabled: true
   font: "voicenation:gui"
   negative-space-prefix: "\uF808"
   glyph: "\uE013"
+  single-page-glyph: "\uE024"
   title-color: "#FFFFFF"
   overlay-title: ""
   items:
@@ -97,29 +102,30 @@ lobby-selector:
     slot-16:
       item-model: "voicenation:icon_server"
     slot-18:
-      item-model: "voicenation:icon_previous"
+      item-model: "voicenation:icon_prev_page"
     slot-22:
       item-model: "voicenation:icon_close"
     slot-26:
-      item-model: "voicenation:icon_next"
+      item-model: "voicenation:icon_next_page"
 
 punish-players:
-  enabled: false
+  enabled: true
   font: "voicenation:gui"
   negative-space-prefix: "\uF808"
   glyph: "\uE014"
+  single-page-glyph: "\uE025"
   title-color: "#FFFFFF"
   overlay-title: ""
   items:
     slot-36:
-      item-model: "voicenation:icon_previous"
+      item-model: "voicenation:icon_prev_page"
     slot-40:
       item-model: "voicenation:icon_close"
     slot-44:
-      item-model: "voicenation:icon_next"
+      item-model: "voicenation:icon_next_page"
 
 punish-categories:
-  enabled: false
+  enabled: true
   font: "voicenation:gui"
   negative-space-prefix: "\uF808"
   glyph: "\uE015"
@@ -134,22 +140,23 @@ punish-categories:
       item-model: "voicenation:icon_close"
 
 report-players:
-  enabled: false
+  enabled: true
   font: "voicenation:gui"
   negative-space-prefix: "\uF808"
   glyph: "\uE016"
+  single-page-glyph: "\uE026"
   title-color: "#FFFFFF"
   overlay-title: ""
   items:
     slot-36:
-      item-model: "voicenation:icon_previous"
+      item-model: "voicenation:icon_prev_page"
     slot-40:
       item-model: "voicenation:icon_close"
     slot-44:
-      item-model: "voicenation:icon_next"
+      item-model: "voicenation:icon_next_page"
 
 report-type:
-  enabled: false
+  enabled: true
   font: "voicenation:gui"
   negative-space-prefix: "\uF808"
   glyph: "\uE017"
@@ -164,7 +171,7 @@ report-type:
       item-model: "voicenation:icon_close"
 
 report-review:
-  enabled: false
+  enabled: true
   font: "voicenation:gui"
   negative-space-prefix: "\uF808"
   glyph: "\uE018"
@@ -179,26 +186,27 @@ report-review:
       item-model: "voicenation:icon_close"
 
 party-menu:
-  enabled: false
+  enabled: true
   font: "voicenation:gui"
   negative-space-prefix: "\uF808"
   glyph: "\uE019"
+  single-page-glyph: "\uE027"
   title-color: "#FFFFFF"
   overlay-title: ""
   items:
     slot-18:
-      item-model: "voicenation:icon_previous"
+      item-model: "voicenation:icon_prev_page"
     slot-20:
       item-model: "voicenation:icon_party"
     slot-22:
       item-model: "voicenation:icon_close"
     slot-24:
-      item-model: "voicenation:icon_party"
+      item-model: "voicenation:icon_back"
     slot-26:
-      item-model: "voicenation:icon_next"
+      item-model: "voicenation:icon_next_page"
 
 admin-spectate:
-  enabled: false
+  enabled: true
   font: "voicenation:gui"
   negative-space-prefix: "\uF808"
   glyph: "\uE01A"
@@ -206,9 +214,12 @@ admin-spectate:
   overlay-title: ""
 
 reason-input:
-  enabled: false
+  enabled: true
   font: "voicenation:gui"
-  negative-space-prefix: "\uF808"
+  negative-space-prefix: "\uF810\uF810\uF810\uF80C"
   glyph: "\uE01B"
   title-color: "#FFFFFF"
   overlay-title: ""
+  items:
+    slot-2:
+      item-model: "voicenation:icon_confirm"

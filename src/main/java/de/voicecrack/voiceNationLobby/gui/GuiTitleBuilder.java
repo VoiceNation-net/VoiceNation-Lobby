@@ -14,6 +14,9 @@ import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -34,28 +37,55 @@ public final class GuiTitleBuilder {
     }
 
     public void reload() {
-        textures = YamlConfiguration.loadConfiguration(new File(plugin.getDataFolder(), "gui-textures.yml"));
+        File configFile = new File(plugin.getDataFolder(), "gui-textures.yml");
+        YamlConfiguration loaded = YamlConfiguration.loadConfiguration(configFile);
+        if (loaded.getInt("config-version", 0) < 2) {
+            try {
+                String contents = Files.readString(configFile.toPath(), StandardCharsets.UTF_8)
+                        .replaceAll("(?m)^([ \\t]*enabled:[ \\t]*)false[ \\t]*$", "$1true");
+                if (loaded.contains("config-version")) {
+                    contents = contents.replaceAll("(?m)^config-version:[^\\r\\n]*$", "config-version: 2");
+                } else {
+                    contents = contents.stripTrailing() + "\n\nconfig-version: 2\n";
+                }
+                Files.writeString(configFile.toPath(), contents, StandardCharsets.UTF_8);
+            } catch (IOException exception) {
+                throw new IllegalStateException("Could not migrate gui-textures.yml to version 2.", exception);
+            }
+            loaded = YamlConfiguration.loadConfiguration(configFile);
+        }
+        textures = loaded;
         INVALID_COLOR_WARNINGS.clear();
         INVALID_ITEM_MODEL_WARNINGS.clear();
     }
 
     public boolean isEnabled(GuiType guiType) {
-        return textures.getBoolean(menuId(guiType) + ".enabled", false);
+        return textures.getBoolean(menuId(guiType) + ".enabled", true);
     }
 
     public Component build(Player player, GuiType guiType, String fallbackMiniMessage) {
-        return build(player, menuId(guiType), fallbackMiniMessage);
+        return build(player, menuId(guiType), fallbackMiniMessage, false);
     }
 
     public Component build(Player player, String menuId, String fallbackMiniMessage) {
+        return build(player, menuId, fallbackMiniMessage, false);
+    }
+
+    public Component build(Player player, GuiType guiType, String fallbackMiniMessage, boolean hasMultiplePages) {
+        return build(player, menuId(guiType), fallbackMiniMessage, hasMultiplePages);
+    }
+
+    public Component build(Player player, String menuId, String fallbackMiniMessage, boolean hasMultiplePages) {
         Component fallback = LobbyText.cleanMiniMessage(fallbackMiniMessage);
         ConfigurationSection menu = textures.getConfigurationSection(menuId);
-        if (menu == null || !menu.getBoolean("enabled", false)
+        if (menu == null || !menu.getBoolean("enabled", true)
                 || player.getUniqueId().getMostSignificantBits() == 0L) {
             return fallback;
         }
 
-        String glyph = decodeUnicodeEscapes(menu.getString("glyph", ""));
+        String glyphKey = !hasMultiplePages && menu.contains("single-page-glyph")
+                ? "single-page-glyph" : "glyph";
+        String glyph = decodeUnicodeEscapes(menu.getString(glyphKey, ""));
         if (glyph.isEmpty()) return fallback;
         String color = menu.getString("title-color", "#FFFFFF");
         if (!"#FFFFFF".equalsIgnoreCase(color) && INVALID_COLOR_WARNINGS.add(menuId)) {
@@ -89,7 +119,7 @@ public final class GuiTitleBuilder {
     }
 
     public void applyItemModel(ItemStack item, String menuId, String itemId) {
-        if (!textures.getBoolean(menuId + ".enabled", false)) return;
+        if (!textures.getBoolean(menuId + ".enabled", true)) return;
         String itemModel = textures.getString(menuId + ".items." + itemId + ".item-model",
                 textures.getString(menuId + ".items.default.item-model", ""));
         if (itemModel == null || itemModel.isBlank()) return;

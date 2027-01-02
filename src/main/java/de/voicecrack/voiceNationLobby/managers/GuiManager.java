@@ -37,6 +37,12 @@ import static de.voicecrack.voiceNationLobby.gui.VoiceNationGuiHolder.GuiType;
 
 public final class GuiManager {
     private static final String REASON_PLACEHOLDER = "Type reason...";
+    private static final int PLAYER_LIST_PAGE_SIZE = 21;
+    private static final int[] PLAYER_LIST_SLOTS = {
+            10, 11, 12, 13, 14, 15, 16,
+            19, 20, 21, 22, 23, 24, 25,
+            28, 29, 30, 31, 32, 33, 34
+    };
 
     private final JavaPlugin plugin;
     private final LobbyConfig config;
@@ -409,7 +415,7 @@ public final class GuiManager {
         data.put("private", privateMode);
         VoiceNationGuiHolder holder = new VoiceNationGuiHolder(GuiType.PARTY, data);
         Inventory inventory = Bukkit.createInventory(holder, 27,
-                titleBuilder.build(player, GuiType.PARTY, "<#FF55FF>Party</#FF55FF>"));
+                titleBuilder.build(player, GuiType.PARTY, "<#FF55FF>Party</#FF55FF>", members.size() > 7));
         holder.setInventory(inventory);
         fillFrame(inventory);
         int start = page * 7;
@@ -478,8 +484,9 @@ public final class GuiManager {
             else openGuiEntries(player, holder.type(), nextPage, entries, String.valueOf(data.get("title")));
             return;
         }
-        if (slot < 0 || slot >= 36) return;
-        int index = page * 36 + slot;
+        int listSlot = playerListSlotIndex(slot);
+        if (listSlot < 0) return;
+        int index = page * PLAYER_LIST_PAGE_SIZE + listSlot;
         if (index >= entries.size()) return;
         String[] action = entries.get(index).action().split(":", 2);
         switch (holder.type()) {
@@ -617,7 +624,8 @@ public final class GuiManager {
         VoiceNationGuiHolder holder = new VoiceNationGuiHolder(type, data);
         String title = type == GuiType.NAVIGATOR
                 ? "<#FF55FF>Navigator</#FF55FF>" : "<#FF55FF>Lobby Selector</#FF55FF>";
-        Inventory inventory = Bukkit.createInventory(holder, 27, titleBuilder.build(player, type, title));
+        Inventory inventory = Bukkit.createInventory(holder, 27,
+                titleBuilder.build(player, type, title, rows.size() > pageSize));
         holder.setInventory(inventory);
         fillFrame(inventory);
         for (int i = 0; i < visible; i++) inventory.setItem(firstSlot + i, itemFactory.create(rows.get(start + i)));
@@ -642,19 +650,30 @@ public final class GuiManager {
         data.put("title", title);
         if (reportId != null && !reportId.isBlank()) data.put("reportId", reportId);
         VoiceNationGuiHolder holder = new VoiceNationGuiHolder(type, data);
-        Inventory inventory = Bukkit.createInventory(holder, 45, titleBuilder.build(player, type, title));
+        boolean hasMultiplePages = entries.size() > PLAYER_LIST_PAGE_SIZE;
+        Inventory inventory = Bukkit.createInventory(holder, 45,
+                titleBuilder.build(player, type, title, hasMultiplePages));
         holder.setInventory(inventory);
-        int start = Math.max(0, page) * 36;
-        for (int i = start; i < Math.min(entries.size(), start + 36); i++) {
-            inventory.setItem(i - start, entries.get(i).item());
+        int start = Math.max(0, page) * PLAYER_LIST_PAGE_SIZE;
+        int visible = Math.min(PLAYER_LIST_PAGE_SIZE, Math.max(0, entries.size() - start));
+        for (int i = 0; i < visible; i++) {
+            inventory.setItem(PLAYER_LIST_SLOTS[i], entries.get(start + i).item());
         }
         if (page > 0) inventory.setItem(36, item(Material.ARROW, "<#FF55FF>Previous Page</#FF55FF>", List.of()));
         inventory.setItem(40, item(Material.BARRIER, "<red>Close</red>", List.of()));
-        if (start + 36 < entries.size()) {
+        if (start + visible < entries.size()) {
             inventory.setItem(44, item(Material.ARROW, "<#FF55FF>Next Page</#FF55FF>", List.of()));
         }
         titleBuilder.applyItemModels(inventory, type);
         player.openInventory(inventory);
+    }
+
+    private int playerListSlotIndex(int slot) {
+        if (slot < 0 || slot >= 45) return -1;
+        int row = slot / 9;
+        int column = slot % 9;
+        if (row < 1 || row > 3 || column < 1 || column > 7) return -1;
+        return (row - 1) * 7 + column - 1;
     }
 
     private void fillFrame(Inventory inventory) {
