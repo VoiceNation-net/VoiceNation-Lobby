@@ -3,7 +3,6 @@ package de.voicecrack.voiceNationLobby.listeners;
 import de.voicecrack.voiceNationLobby.config.LobbyConfig;
 import de.voicecrack.voiceNationLobby.managers.GuiManager;
 import de.voicecrack.voiceNationLobby.managers.HotbarManager;
-import org.bukkit.Material;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
@@ -39,20 +38,22 @@ public final class HotbarInteractListener implements Listener {
         if (event.getHand() != EquipmentSlot.HAND) return;
         if (!event.getAction().isRightClick() || event.getAction() == Action.PHYSICAL
                 || event.getItem() == null) return;
-        Material type = event.getItem().getType();
-        if (!hotbar.isHotbarItem(type)) return;
+        String action = hotbar.hotbarAction(event.getItem());
+        if (action == null) return;
         Player player = event.getPlayer();
+        event.setCancelled(true);
         long now = System.currentTimeMillis();
         Long lastClick = lastHotbarClick.get(player.getUniqueId());
         if (lastClick != null && now - lastClick < CLICK_COOLDOWN_MILLIS) return;
         lastHotbarClick.put(player.getUniqueId(), now);
-        event.setCancelled(true);
-        if (type == Material.COMPASS) guiManager.openNavigator(player, 0);
-        else if (type == Material.PLAYER_HEAD) guiManager.openFriends(player, 0);
-        else if (type == Material.ENDER_CHEST) guiManager.openRewards(player);
-        else if (type == Material.LIME_DYE || type == Material.ORANGE_DYE || type == Material.RED_DYE) {
-            hotbar.cycleVisibility(player);
-        } else if (type == Material.NETHER_STAR) guiManager.openLobbySelector(player);
+        switch (action) {
+            case "navigator" -> guiManager.openNavigator(player, 0);
+            case "friends" -> guiManager.openFriends(player, 0);
+            case "rewards" -> guiManager.openRewards(player);
+            case "visibility" -> hotbar.cycleVisibility(player);
+            case "selector" -> guiManager.openLobbySelector(player);
+            default -> { }
+        }
     }
 
     private boolean isLobbyCushionLookTarget(Player player) {

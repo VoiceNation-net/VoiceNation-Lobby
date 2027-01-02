@@ -1,5 +1,6 @@
 package de.voicecrack.voiceNationLobby;
 
+import com.destroystokyo.paper.profile.ProfileProperty;
 import de.voicecrack.voiceNationLobby.commands.HotbarCommand;
 import de.voicecrack.voiceNationLobby.commands.InteractableCommand;
 import de.voicecrack.voiceNationLobby.commands.LobbyAdminCommand;
@@ -65,6 +66,7 @@ public final class VoiceNationLobby extends JavaPlugin implements Listener {
     private BukkitTask playtimeSyncTask;
     private BukkitTask serverCountsTask;
     private final Set<CompletableFuture<Void>> pendingPlaytimeWrites = ConcurrentHashMap.newKeySet();
+    private final Set<CompletableFuture<Void>> pendingProfileTasks = ConcurrentHashMap.newKeySet();
     private final AtomicBoolean hologramRefreshWarningLogged = new AtomicBoolean();
     private volatile CompletableFuture<Void> offlinePlaytimeBackfill = CompletableFuture.completedFuture(null);
 
@@ -168,7 +170,8 @@ public final class VoiceNationLobby extends JavaPlugin implements Listener {
         if (serverCountsTask != null) serverCountsTask.cancel();
         try {
             CompletableFuture.allOf(offlinePlaytimeBackfill,
-                            CompletableFuture.allOf(pendingPlaytimeWrites.toArray(CompletableFuture[]::new)))
+                            CompletableFuture.allOf(pendingPlaytimeWrites.toArray(CompletableFuture[]::new)),
+                            CompletableFuture.allOf(pendingProfileTasks.toArray(CompletableFuture[]::new)))
                     .get(5, TimeUnit.SECONDS);
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
@@ -182,8 +185,10 @@ public final class VoiceNationLobby extends JavaPlugin implements Listener {
 
     @EventHandler
     public void onPlayerJoin(PlayerJoinEvent event) {
-        if (playtimeCache != null) playtimeCache.refresh(event.getPlayer().getUniqueId());
-        synchronizePlaytime(event.getPlayer());
+        Player player = event.getPlayer();
+        if (playtimeCache != null) playtimeCache.refresh(player.getUniqueId());
+        synchronizePlaytime(player);
+        savePlayerSkin(player);
         requestServerCounts();
     }
 
@@ -298,6 +303,26 @@ public final class VoiceNationLobby extends JavaPlugin implements Listener {
             pendingPlaytimeWrites.remove(write);
             if (failure != null) {
                 getLogger().log(Level.WARNING, "Could not synchronize playtime for " + player.getName() + ".", failure);
+            }
+        });
+    }
+
+    private void savePlayerSkin(Player player) {
+        ProfileProperty texture = player.getPlayerProfile().getProperties().stream()
+                .filter(property -> property.getName().equals("textures"))
+                .findFirst()
+                .orElse(null);
+        if (texture == null || texture.getValue().isBlank()) return;
+        trackProfileTask(databaseManager.savePlayerSkin(player.getUniqueId(),
+                texture.getValue(), texture.getSignature()), "save the player skin for " + player.getName());
+    }
+
+    private void trackProfileTask(CompletableFuture<Void> task, String description) {
+        pendingProfileTasks.add(task);
+        task.whenComplete((ignored, failure) -> {
+            pendingProfileTasks.remove(task);
+            if (failure != null) {
+                getLogger().log(Level.WARNING, "Could not " + description + ".", failure);
             }
         });
     }

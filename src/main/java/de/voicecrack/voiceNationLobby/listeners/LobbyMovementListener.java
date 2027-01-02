@@ -21,12 +21,15 @@ import org.bukkit.event.player.PlayerGameModeChangeEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerToggleFlightEvent;
+import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.util.Vector;
 
+import java.lang.reflect.Method;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.logging.Level;
 
 public final class LobbyMovementListener implements Listener {
     private static final long LANDING_COOLDOWN_MILLIS = 600;
@@ -69,9 +72,58 @@ public final class LobbyMovementListener implements Listener {
         messaging.setPlayerServer(player.getUniqueId(), config.currentLobby());
         doubleJumpReady.put(player.getUniqueId(), true);
         doubleJumpLaunchedAt.remove(player.getUniqueId());
+        Bukkit.getScheduler().runTaskLater(plugin, () -> refreshNpcSkins(player), 60L);
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
             if (player.isOnline()) hotbar.applyVisibilityToOnlinePlayers();
         }, 5L);
+    }
+
+    private void refreshNpcSkins(Player player) {
+        if (!player.isOnline() || !Bukkit.getPluginManager().isPluginEnabled("FancyNpcs")) return;
+
+        Plugin fancyNpcs = Bukkit.getPluginManager().getPlugin("FancyNpcs");
+        if (fancyNpcs == null) {
+            plugin.getLogger().warning("FancyNpcs is enabled but its plugin instance is unavailable.");
+            return;
+        }
+
+        try {
+            Class<?> apiType = Class.forName("de.oliver.fancynpcs.api.FancyNpcsPlugin",
+                    true, fancyNpcs.getClass().getClassLoader());
+            Object api = apiType.getMethod("get").invoke(null);
+            Object npcManager = apiType.getMethod("getNpcManager").invoke(api);
+            Method getAllNpcs = publicMethod(npcManager, "getAllNpcs");
+            Object result = getAllNpcs.invoke(npcManager);
+            if (!(result instanceof Iterable<?> npcs)) {
+                plugin.getLogger().warning("FancyNpcs returned a non-iterable NPC collection.");
+                return;
+            }
+
+            for (Object npc : npcs) {
+                try {
+                    Method remove = publicMethod(npc, "remove", Player.class);
+                    Method spawn = publicMethod(npc, "spawn", Player.class);
+                    remove.invoke(npc, player);
+                    spawn.invoke(npc, player);
+                } catch (ReflectiveOperationException exception) {
+                    plugin.getLogger().log(Level.WARNING,
+                            "Could not refresh a FancyNpcs NPC for " + player.getName() + ".", exception);
+                }
+            }
+        } catch (ReflectiveOperationException | LinkageError exception) {
+            plugin.getLogger().log(Level.WARNING,
+                    "Could not access the FancyNpcs API to refresh NPC skins for " + player.getName() + ".",
+                    exception);
+        }
+    }
+
+    private Method publicMethod(Object target, String methodName, Class<?>... parameterTypes)
+            throws ReflectiveOperationException {
+        Method method = target.getClass().getMethod(methodName, parameterTypes);
+        if (!method.canAccess(target) && !method.trySetAccessible()) {
+            throw new IllegalAccessException("Could not access FancyNpcs method " + methodName + ".");
+        }
+        return method;
     }
 
     @EventHandler

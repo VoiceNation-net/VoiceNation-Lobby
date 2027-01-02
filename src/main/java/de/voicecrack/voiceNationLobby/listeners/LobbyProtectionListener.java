@@ -326,7 +326,10 @@ public final class LobbyProtectionListener implements Listener {
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = false)
     public void onLeftClickEarly(PlayerInteractEvent event) {
-        if (isLobbyHotbarRightClick(event)) return;
+        if (hotbar.isHotbarItem(event.getItem())) {
+            event.setCancelled(true);
+            return;
+        }
         Player player = event.getPlayer();
         if ((event.getAction() == Action.LEFT_CLICK_BLOCK || event.getAction() == Action.LEFT_CLICK_AIR)
                 && config.isLobby(player.getWorld())
@@ -344,8 +347,11 @@ public final class LobbyProtectionListener implements Listener {
             event.setCancelled(false);
             return;
         }
+        if (hotbar.isHotbarItem(event.getItem())) {
+            event.setCancelled(true);
+            return;
+        }
         if (event.getAction() == Action.RIGHT_CLICK_BLOCK && hasInteractableMarker(event.getClickedBlock())) {
-            if (isLobbyHotbarRightClick(event)) return;
             event.setCancelled(false);
             return;
         }
@@ -467,11 +473,6 @@ public final class LobbyProtectionListener implements Listener {
         return adminSpectate.isSpectating(player)
                 ? adminSpectate.allows(player.getUniqueId(), AdminSpectateManager.Option.BREAK)
                 : canBuild(player);
-    }
-
-    private boolean isLobbyHotbarRightClick(PlayerInteractEvent event) {
-        return event.getAction().isRightClick() && event.getHand() == EquipmentSlot.HAND
-                && event.getItem() != null && hotbar.isHotbarItem(event.getItem().getType());
     }
 
     private boolean hasInteractableMarker(Block block) {

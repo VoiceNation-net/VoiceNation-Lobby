@@ -6,8 +6,11 @@ import de.voicecrack.voiceNationLobby.util.LobbyItems;
 import de.voicecrack.voiceNationLobby.util.LobbyText;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.util.List;
@@ -27,6 +30,7 @@ public final class HotbarManager {
     private final JavaPlugin plugin;
     private final LobbyConfig config;
     private final DatabaseManager database;
+    private final NamespacedKey hotbarActionKey;
     private final Map<UUID, Visibility> visibility = new ConcurrentHashMap<>();
     private final Set<UUID> changedVisibility = ConcurrentHashMap.newKeySet();
 
@@ -34,22 +38,21 @@ public final class HotbarManager {
         this.plugin = plugin;
         this.config = config;
         this.database = database;
+        this.hotbarActionKey = new NamespacedKey(plugin, "lobby_hotbar_action");
     }
 
     public void setHotbar(Player player) {
-        ItemStack navigator = LobbyItems.item(Material.COMPASS,
-                "<gradient:#E03CE0:#FF55FF>Navigator</gradient>", List.of("<gray>Choose a game mode"));
-        player.getInventory().setItem(0, navigator);
-        ItemStack friends = LobbyItems.playerHead(player, "<#FF55FF>Friends</#FF55FF>",
+        player.getInventory().setItem(0, hotbarItem("navigator", "compass",
+                "<gradient:#E03CE0:#FF55FF>Navigator</gradient>", List.of("<gray>Choose a game mode")));
+        ItemStack friends = LobbyItems.playerHead(database, player, "<#FF55FF>Friends</#FF55FF>",
                 List.of("<gray>View your friends and requests"));
+        tagHotbarItem(friends, "friends");
         player.getInventory().setItem(1, friends);
-        ItemStack rewards = LobbyItems.item(Material.ENDER_CHEST, "<#E03CE0>Daily Rewards</#E03CE0>",
-                List.of("<gray>Claim your daily reward"));
-        player.getInventory().setItem(4, rewards);
+        player.getInventory().setItem(4, hotbarItem("rewards", "ender_chest",
+                "<#E03CE0>Daily Rewards</#E03CE0>", List.of("<gray>Claim your daily reward")));
         player.getInventory().setItem(7, visibilityItem(Visibility.ALL));
-        ItemStack selector = LobbyItems.item(Material.NETHER_STAR, "<#FF55FF>Lobby Selector</#FF55FF>",
-                List.of("<gray>Choose a lobby"));
-        player.getInventory().setItem(8, selector);
+        player.getInventory().setItem(8, hotbarItem("selector", "nether_star",
+                "<#FF55FF>Lobby Selector</#FF55FF>", List.of("<gray>Choose a lobby")));
     }
 
     public void initializePlayer(Player player) {
@@ -82,11 +85,14 @@ public final class HotbarManager {
         changedVisibility.remove(uuid);
     }
 
-    public boolean isHotbarItem(Material material) {
-        return material == Material.COMPASS || material == Material.PLAYER_HEAD
-                || material == Material.ENDER_CHEST || material == Material.LIME_DYE
-                || material == Material.ORANGE_DYE || material == Material.RED_DYE
-                || material == Material.NETHER_STAR;
+    public String hotbarAction(ItemStack item) {
+        if (item == null || !item.hasItemMeta()) return null;
+        return item.getItemMeta().getPersistentDataContainer()
+                .get(hotbarActionKey, PersistentDataType.STRING);
+    }
+
+    public boolean isHotbarItem(ItemStack item) {
+        return hotbarAction(item) != null;
     }
 
     public void cycleVisibility(Player player) {
@@ -145,10 +151,27 @@ public final class HotbarManager {
 
     private ItemStack visibilityItem(Visibility mode) {
         return switch (mode) {
-            case ALL -> LobbyItems.item(Material.LIME_DYE, "<gray>Players: <green>All", List.of("<gray>Click to change"));
-            case FRIENDS -> LobbyItems.item(Material.ORANGE_DYE, "<gray>Players: <gold>Friends Only",
-                    List.of("<gray>Click to change"));
-            case NONE -> LobbyItems.item(Material.RED_DYE, "<gray>Players: <red>None", List.of("<gray>Click to change"));
+            case ALL -> hotbarItem("visibility", "lime_dye",
+                    "<gray>Players: <green>All", List.of("<gray>Click to change"));
+            case FRIENDS -> hotbarItem("visibility", "orange_dye",
+                    "<gray>Players: <gold>Friends Only", List.of("<gray>Click to change"));
+            case NONE -> hotbarItem("visibility", "red_dye",
+                    "<gray>Players: <red>None", List.of("<gray>Click to change"));
         };
+    }
+
+    private ItemStack hotbarItem(String action, String model, String name, List<String> lore) {
+        ItemStack item = LobbyItems.item(Material.PAPER, name, lore);
+        ItemMeta meta = item.getItemMeta();
+        meta.setItemModel(NamespacedKey.minecraft(model));
+        meta.getPersistentDataContainer().set(hotbarActionKey, PersistentDataType.STRING, action);
+        item.setItemMeta(meta);
+        return item;
+    }
+
+    private void tagHotbarItem(ItemStack item, String action) {
+        ItemMeta meta = item.getItemMeta();
+        meta.getPersistentDataContainer().set(hotbarActionKey, PersistentDataType.STRING, action);
+        item.setItemMeta(meta);
     }
 }

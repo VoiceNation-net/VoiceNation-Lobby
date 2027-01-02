@@ -895,7 +895,7 @@ public final class GuiManager {
     }
 
     private ItemStack playerHead(OfflinePlayer player, String name, List<String> lore) {
-        return LobbyItems.playerHead(player, name, lore);
+        return LobbyItems.playerHead(database, player, name, lore);
     }
 
     private Material parseMaterial(String name, Material fallback) {

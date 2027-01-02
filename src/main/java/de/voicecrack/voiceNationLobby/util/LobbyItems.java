@@ -1,5 +1,6 @@
 package de.voicecrack.voiceNationLobby.util;
 
+import de.voicecrack.voiceNationLobby.database.DatabaseManager;
 import org.bukkit.Material;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.inventory.ItemStack;
@@ -21,10 +22,11 @@ public final class LobbyItems {
         return stack;
     }
 
-    public static ItemStack playerHead(OfflinePlayer player, String name, List<String> lore) {
+    public static ItemStack playerHead(DatabaseManager database, OfflinePlayer player,
+                                       String name, List<String> lore) {
         ItemStack stack = item(Material.PLAYER_HEAD, name, lore);
         if (stack.getItemMeta() instanceof SkullMeta meta) {
-            meta.setOwningPlayer(player);
+            SkullBuilder.applySkin(meta, player.getUniqueId(), player.getName(), database);
             stack.setItemMeta(meta);
         }
         return stack;

@@ -32,6 +32,7 @@ public final class DatabaseManager implements AutoCloseable {
     private final LobbyConfig config;
     private final BiConsumer<UUID, String> playerServerConsumer;
     private final Map<UUID, String> playerCache = new ConcurrentHashMap<>();
+    private final Map<UUID, PlayerSkin> playerSkins = new ConcurrentHashMap<>();
     private volatile HikariDataSource source;
     private CompletableFuture<Void> startup;
 
@@ -68,6 +69,10 @@ public final class DatabaseManager implements AutoCloseable {
                 statement.executeUpdate("CREATE TABLE IF NOT EXISTS vn_server_playtime ("
                         + "uuid VARCHAR(36) NOT NULL, server_name VARCHAR(32) NOT NULL, "
                         + "seconds BIGINT NOT NULL DEFAULT 0, PRIMARY KEY (uuid, server_name))");
+                statement.executeUpdate("CREATE TABLE IF NOT EXISTS vn_player_profiles ("
+                        + "uuid VARCHAR(36) PRIMARY KEY, textures_value MEDIUMTEXT NOT NULL, "
+                        + "textures_signature MEDIUMTEXT NULL, updated_at BIGINT NOT NULL)");
+                loadPlayerSkins(connection);
                 statement.executeUpdate("INSERT IGNORE INTO vn_server_playtime (uuid, server_name, seconds) "
                         + "SELECT p.uuid, 'lobby', p.total_playtime_seconds FROM vn_players p "
                         + "WHERE p.total_playtime_seconds > 0 AND NOT EXISTS "
@@ -419,6 +424,44 @@ public final class DatabaseManager implements AutoCloseable {
         });
     }
 
+    public CompletableFuture<Void> savePlayerSkin(UUID uuid, String value, String signature) {
+        PlayerSkin skin = new PlayerSkin(value, signature);
+        playerSkins.put(uuid, skin);
+        long updatedAt = System.currentTimeMillis();
+        return start().thenRunAsync(() -> {
+            try (Connection connection = source.getConnection();
+                 PreparedStatement statement = connection.prepareStatement(
+                         "INSERT INTO vn_player_profiles "
+                                 + "(uuid, textures_value, textures_signature, updated_at) VALUES (?, ?, ?, ?) "
+                                 + "ON DUPLICATE KEY UPDATE textures_value=VALUES(textures_value), "
+                                 + "textures_signature=VALUES(textures_signature), updated_at=VALUES(updated_at)")) {
+                statement.setString(1, uuid.toString());
+                statement.setString(2, skin.value());
+                statement.setString(3, skin.signature());
+                statement.setLong(4, updatedAt);
+                statement.executeUpdate();
+            } catch (SQLException exception) {
+                throw new CompletionException(exception);
+            }
+        });
+    }
+
+    public PlayerSkin cachedPlayerSkin(UUID uuid) {
+        return playerSkins.get(uuid);
+    }
+
+    private void loadPlayerSkins(Connection connection) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(
+                "SELECT uuid, textures_value, textures_signature FROM vn_player_profiles");
+             ResultSet result = statement.executeQuery()) {
+            while (result.next()) {
+                UUID uuid = UUID.fromString(result.getString("uuid"));
+                playerSkins.putIfAbsent(uuid, new PlayerSkin(
+                        result.getString("textures_value"), result.getString("textures_signature")));
+            }
+        }
+    }
+
     public UUID uuidValue(Map<String, Object> row, String... keys) {
         for (String key : keys) {
             Object value = row.get(key);
@@ -485,5 +528,8 @@ public final class DatabaseManager implements AutoCloseable {
             gameModes.forEach((gamemode, entries) -> snapshot.put(gamemode, List.copyOf(entries)));
             gameModes = Map.copyOf(snapshot);
         }
+    }
+
+    public record PlayerSkin(String value, String signature) {
     }
 }
