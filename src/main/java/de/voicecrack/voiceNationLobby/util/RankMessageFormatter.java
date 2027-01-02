@@ -36,7 +36,7 @@ public final class RankMessageFormatter {
     }
 
     private static Component playerIdentity(JavaPlugin plugin, Player player) {
-        String prefix = trimTrailingPrefixWhitespace(legacyToMiniMessage(luckPermsPrefix(plugin, player)));
+        String prefix = trimTrailingPrefix(legacyToMiniMessage(luckPermsPrefix(plugin, player)));
         TextColor nameColor = lastPrefixColor(prefix);
         Component name = Component.text(player.getName()).color(nameColor);
         if (prefix.isEmpty()) return name;
@@ -45,7 +45,7 @@ public final class RankMessageFormatter {
                 .append(name);
     }
 
-    private static String trimTrailingPrefixWhitespace(String value) {
+    private static String trimTrailingPrefix(String value) {
         int cursor = value.length();
         List<String> trailingTags = new ArrayList<>();
         while (cursor > 0) {
@@ -57,6 +57,10 @@ public final class RankMessageFormatter {
                     cursor = tagStart;
                     continue;
                 }
+            }
+            if (cursor > 0 && (value.charAt(cursor - 1) == '┃' || value.charAt(cursor - 1) == '|')) {
+                cursor--;
+                continue;
             }
             break;
         }

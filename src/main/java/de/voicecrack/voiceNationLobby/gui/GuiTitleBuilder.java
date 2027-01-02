@@ -15,6 +15,8 @@ import org.bukkit.plugin.java.JavaPlugin;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.Set;
@@ -66,9 +68,46 @@ public final class GuiTitleBuilder {
             }
             loaded = YamlConfiguration.loadConfiguration(configFile);
         }
+        if (loaded.getInt("config-version", 0) < 4) {
+            try {
+                migrateItemModelDefaults(loaded, configFile);
+            } catch (IOException exception) {
+                throw new IllegalStateException("Could not migrate gui-textures.yml to version 4.", exception);
+            }
+            loaded = YamlConfiguration.loadConfiguration(configFile);
+        }
         textures = loaded;
         INVALID_COLOR_WARNINGS.clear();
         INVALID_ITEM_MODEL_WARNINGS.clear();
+    }
+
+    private void migrateItemModelDefaults(YamlConfiguration loaded, File configFile) throws IOException {
+        InputStream resource = plugin.getResource("gui-textures.yml");
+        if (resource == null) throw new IllegalStateException("Bundled gui-textures.yml is missing.");
+        try (InputStream input = resource;
+             InputStreamReader reader = new InputStreamReader(input, StandardCharsets.UTF_8)) {
+            YamlConfiguration defaults = YamlConfiguration.loadConfiguration(reader);
+            if (defaults.getKeys(false).isEmpty()) {
+                throw new IllegalStateException("Bundled gui-textures.yml has no default entries.");
+            }
+            for (String menuId : defaults.getKeys(false)) {
+                ConfigurationSection defaultItems = defaults.getConfigurationSection(menuId + ".items");
+                if (defaultItems == null) continue;
+                for (String itemId : defaultItems.getKeys(false)) {
+                    String itemModel = defaultItems.getString(itemId + ".item-model");
+                    String target = menuId + ".items." + itemId + ".item-model";
+                    if (itemModel != null && !loaded.contains(target)) loaded.set(target, itemModel);
+                }
+            }
+            ConfigurationSection defaultReasonInput = defaults.getConfigurationSection("reason-input");
+            if (defaultReasonInput != null) {
+                String prefix = defaultReasonInput.getString("negative-space-prefix");
+                if (prefix == null) throw new IllegalStateException("Default reason-input prefix is missing.");
+                loaded.set("reason-input.negative-space-prefix", prefix);
+            }
+            loaded.set("config-version", 4);
+            loaded.save(configFile);
+        }
     }
 
     private static String insertMenuItems(String contents, String menuId, String itemsYaml) {

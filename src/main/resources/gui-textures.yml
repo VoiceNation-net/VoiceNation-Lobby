@@ -11,7 +11,7 @@
 # They are applied only while the matching GUI is enabled; otherwise vanilla
 # material icons remain unchanged. Slots are counted from 0.
 
-config-version: 3
+config-version: 4
 
 server-navigator:
   enabled: true
