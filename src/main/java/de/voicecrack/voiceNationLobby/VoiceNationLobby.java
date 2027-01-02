@@ -79,7 +79,7 @@ public final class VoiceNationLobby extends JavaPlugin implements Listener {
         playtimeCache = new PlaytimeCache(this, databaseManager);
         messaging = new CoreMessagingBridge(this, lobbyConfig, this::getPapiPlaytimeSeconds);
         messaging.setServerCountsUpdateListener(this::refreshFancyHolograms);
-        HotbarManager hotbarManager = new HotbarManager(this, lobbyConfig, databaseManager, guiTitleBuilder);
+        HotbarManager hotbarManager = new HotbarManager(this, lobbyConfig, databaseManager);
         GuiManager guiManager = new GuiManager(this, lobbyConfig, databaseManager, messaging, guiTitleBuilder);
         adminSpectateManager = new AdminSpectateManager(this, lobbyConfig);
         AdminSpectateMenuCommand adminSpectateMenu =

@@ -36,7 +36,7 @@ public final class RankMessageFormatter {
     }
 
     private static Component playerIdentity(JavaPlugin plugin, Player player) {
-        String prefix = trimTrailingPrefix(legacyToMiniMessage(luckPermsPrefix(plugin, player)));
+        String prefix = trimTrailingPrefix(decodeUnicodeEscapes(luckPermsPrefix(plugin, player)));
         TextColor nameColor = lastPrefixColor(prefix);
         Component name = Component.text(player.getName()).color(nameColor);
         if (prefix.isEmpty()) return name;
@@ -88,102 +88,53 @@ public final class RankMessageFormatter {
     }
 
     private static Component parsePrefix(JavaPlugin plugin, String prefix) {
-        String convertedPrefix = legacyToMiniMessage(prefix);
         try {
-            if (convertedPrefix.indexOf('<') >= 0 && convertedPrefix.indexOf('>') > convertedPrefix.indexOf('<')) {
-                return MINI_MESSAGE.deserialize(convertedPrefix);
+            if (prefix.indexOf('<') >= 0 && prefix.indexOf('>') > prefix.indexOf('<')) {
+                return MINI_MESSAGE.deserialize(prefix);
             }
-            return Component.text(convertedPrefix);
+            return Component.text(prefix);
         } catch (RuntimeException exception) {
             plugin.getLogger().log(Level.WARNING,
                     "Could not parse a LuckPerms prefix; rendering it as plain text.", exception);
-            return Component.text(convertedPrefix);
+            return Component.text(prefix);
         }
     }
 
-    private static String legacyToMiniMessage(String value) {
-        StringBuilder converted = new StringBuilder(value.length());
-        for (int index = 0; index < value.length();) {
-            char marker = value.charAt(index);
-            if ((marker != '&' && marker != '\u00a7') || index + 1 >= value.length()) {
-                converted.append(marker);
-                index++;
-                continue;
-            }
-
-            char code = Character.toLowerCase(value.charAt(index + 1));
-            if (code == '#' && index + 8 <= value.length()) {
-                String hex = value.substring(index + 2, index + 8);
-                if (isHex(hex)) {
-                    converted.append("<#").append(hex).append('>');
-                    index += 8;
+    private static String decodeUnicodeEscapes(String value) {
+        for (int pass = 0; pass < 4; pass++) {
+            StringBuilder decoded = new StringBuilder(value.length());
+            boolean changed = false;
+            for (int index = 0; index < value.length();) {
+                if (value.charAt(index) != '\\') {
+                    decoded.append(value.charAt(index++));
                     continue;
                 }
-            }
-            if (code == 'x') {
-                StringBuilder hex = new StringBuilder(6);
-                int cursor = index + 2;
-                boolean valid = true;
-                for (int digit = 0; digit < 6; digit++) {
-                    if (cursor + 1 >= value.length() || value.charAt(cursor) != marker
-                            || Character.digit(value.charAt(cursor + 1), 16) < 0) {
-                        valid = false;
-                        break;
+                int escapeStart = index;
+                while (index < value.length() && value.charAt(index) == '\\') index++;
+                if (index + 4 < value.length() && value.charAt(index) == 'u') {
+                    int codeUnit = 0;
+                    boolean valid = true;
+                    for (int digitIndex = index + 1; digitIndex <= index + 4; digitIndex++) {
+                        int digit = Character.digit(value.charAt(digitIndex), 16);
+                        if (digit < 0) {
+                            valid = false;
+                            break;
+                        }
+                        codeUnit = (codeUnit << 4) | digit;
                     }
-                    hex.append(value.charAt(cursor + 1));
-                    cursor += 2;
+                    if (valid) {
+                        decoded.append((char) codeUnit);
+                        index += 5;
+                        changed = true;
+                        continue;
+                    }
                 }
-                if (valid) {
-                    converted.append("<#").append(hex).append('>');
-                    index = cursor;
-                    continue;
-                }
+                decoded.append(value, escapeStart, index);
             }
-
-            String tag = legacyTag(code);
-            if (tag == null) {
-                converted.append(marker).append(value.charAt(index + 1));
-            } else {
-                converted.append('<').append(tag).append('>');
-            }
-            index += 2;
+            if (!changed) return value;
+            value = decoded.toString();
         }
-        return converted.toString();
-    }
-
-    private static String legacyTag(char code) {
-        return switch (code) {
-            case '0' -> "black";
-            case '1' -> "dark_blue";
-            case '2' -> "dark_green";
-            case '3' -> "dark_aqua";
-            case '4' -> "dark_red";
-            case '5' -> "dark_purple";
-            case '6' -> "gold";
-            case '7' -> "gray";
-            case '8' -> "dark_gray";
-            case '9' -> "blue";
-            case 'a' -> "green";
-            case 'b' -> "aqua";
-            case 'c' -> "red";
-            case 'd' -> "light_purple";
-            case 'e' -> "yellow";
-            case 'f' -> "white";
-            case 'k' -> "obfuscated";
-            case 'l' -> "bold";
-            case 'm' -> "strikethrough";
-            case 'n' -> "underlined";
-            case 'o' -> "italic";
-            case 'r' -> "reset";
-            default -> null;
-        };
-    }
-
-    private static boolean isHex(String value) {
-        for (int index = 0; index < value.length(); index++) {
-            if (Character.digit(value.charAt(index), 16) < 0) return false;
-        }
-        return true;
+        return value;
     }
 
     private static TextColor lastPrefixColor(String prefix) {
@@ -198,19 +149,6 @@ public final class RankMessageFormatter {
                 TextColor color = miniMessageColor(tag);
                 if (color != null) last = color;
                 index = end + 1;
-            } else if ((current == '\u00a7' || current == '&') && index + 1 < prefix.length()) {
-                if (Character.toLowerCase(prefix.charAt(index + 1)) == 'r') {
-                    last = NamedTextColor.GRAY;
-                    index += 2;
-                    continue;
-                }
-                LegacyColor legacy = legacyColor(prefix, index);
-                if (legacy != null) {
-                    last = legacy.color();
-                    index = legacy.nextIndex();
-                } else {
-                    index += 2;
-                }
             } else {
                 index++;
             }
@@ -268,45 +206,4 @@ public final class RankMessageFormatter {
         };
     }
 
-    private static LegacyColor legacyColor(String value, int index) {
-        char marker = value.charAt(index);
-        char code = Character.toLowerCase(value.charAt(index + 1));
-        if (code == '#' && index + 8 <= value.length()) {
-            TextColor hex = parseColor(value.substring(index + 1, index + 8));
-            if (hex != null) return new LegacyColor(hex, index + 8);
-        }
-        if (code == 'x') {
-            StringBuilder hex = new StringBuilder(6);
-            int cursor = index + 2;
-            for (int digit = 0; digit < 6; digit++) {
-                if (cursor + 1 >= value.length() || value.charAt(cursor) != marker) return null;
-                hex.append(value.charAt(cursor + 1));
-                cursor += 2;
-            }
-            TextColor color = parseColor("#" + hex);
-            return color == null ? null : new LegacyColor(color, cursor);
-        }
-        TextColor color = switch (code) {
-            case '0' -> NamedTextColor.BLACK;
-            case '1' -> NamedTextColor.DARK_BLUE;
-            case '2' -> NamedTextColor.DARK_GREEN;
-            case '3' -> NamedTextColor.DARK_AQUA;
-            case '4' -> NamedTextColor.DARK_RED;
-            case '5' -> NamedTextColor.DARK_PURPLE;
-            case '6' -> NamedTextColor.GOLD;
-            case '7' -> NamedTextColor.GRAY;
-            case '8' -> NamedTextColor.DARK_GRAY;
-            case '9' -> NamedTextColor.BLUE;
-            case 'a' -> NamedTextColor.GREEN;
-            case 'b' -> NamedTextColor.AQUA;
-            case 'c' -> NamedTextColor.RED;
-            case 'd' -> NamedTextColor.LIGHT_PURPLE;
-            case 'e' -> NamedTextColor.YELLOW;
-            case 'f' -> NamedTextColor.WHITE;
-            default -> null;
-        };
-        return color == null ? null : new LegacyColor(color, index + 2);
-    }
-
-    private record LegacyColor(TextColor color, int nextIndex) { }
 }

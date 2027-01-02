@@ -7,9 +7,7 @@
 # glyph is unique to this Lobby GUI. title-color must remain #FFFFFF so the PNG is not tinted.
 # overlay-title is optional white text appended after the bitmap.
 #
-# Optional custom item models are configured by inventory slot or hotbar action.
-# They are applied only while the matching GUI is enabled; otherwise vanilla
-# material icons remain unchanged. Slots are counted from 0.
+# Optional custom item models are configured by inventory slot. Slots are counted from 0.
 
 config-version: 4
 
@@ -22,8 +20,6 @@ server-navigator:
   title-color: "#FFFFFF"
   overlay-title: ""
   items:
-    hotbar-navigator:
-      item-model: "voicenation:icon_navigator"
     slot-10:
       item-model: "voicenation:icon_lobby_selector"
     slot-11:
@@ -54,8 +50,6 @@ friends:
   title-color: "#FFFFFF"
   overlay-title: ""
   items:
-    hotbar-friends:
-      item-model: "voicenation:icon_friends"
     slot-36:
       item-model: "voicenation:icon_prev_page"
     slot-40:
@@ -71,8 +65,6 @@ daily-rewards:
   title-color: "#FFFFFF"
   overlay-title: ""
   items:
-    hotbar-daily-rewards:
-      item-model: "voicenation:icon_daily_reward"
     slot-13:
       item-model: "voicenation:icon_daily_reward"
 
@@ -85,8 +77,6 @@ lobby-selector:
   title-color: "#FFFFFF"
   overlay-title: ""
   items:
-    hotbar-lobby-selector:
-      item-model: "voicenation:icon_lobby_selector"
     slot-10:
       item-model: "voicenation:icon_lobby_selector"
     slot-11:
