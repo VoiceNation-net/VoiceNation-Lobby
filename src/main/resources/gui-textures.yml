@@ -11,7 +11,7 @@
 # They are applied only while the matching GUI is enabled; otherwise vanilla
 # material icons remain unchanged. Slots are counted from 0.
 
-config-version: 2
+config-version: 3
 
 server-navigator:
   enabled: true
@@ -25,19 +25,19 @@ server-navigator:
     hotbar-navigator:
       item-model: "voicenation:icon_navigator"
     slot-10:
-      item-model: "voicenation:icon_server"
+      item-model: "voicenation:icon_lobby_selector"
     slot-11:
-      item-model: "voicenation:icon_server"
+      item-model: "voicenation:icon_lobby_selector"
     slot-12:
-      item-model: "voicenation:icon_server"
+      item-model: "voicenation:icon_lobby_selector"
     slot-13:
-      item-model: "voicenation:icon_server"
+      item-model: "voicenation:icon_lobby_selector"
     slot-14:
-      item-model: "voicenation:icon_server"
+      item-model: "voicenation:icon_lobby_selector"
     slot-15:
-      item-model: "voicenation:icon_server"
+      item-model: "voicenation:icon_lobby_selector"
     slot-16:
-      item-model: "voicenation:icon_server"
+      item-model: "voicenation:icon_lobby_selector"
     slot-18:
       item-model: "voicenation:icon_prev_page"
     slot-22:
@@ -86,21 +86,21 @@ lobby-selector:
   overlay-title: ""
   items:
     hotbar-lobby-selector:
-      item-model: "voicenation:icon_server"
+      item-model: "voicenation:icon_lobby_selector"
     slot-10:
-      item-model: "voicenation:icon_server"
+      item-model: "voicenation:icon_lobby_selector"
     slot-11:
-      item-model: "voicenation:icon_server"
+      item-model: "voicenation:icon_lobby_selector"
     slot-12:
-      item-model: "voicenation:icon_server"
+      item-model: "voicenation:icon_lobby_selector"
     slot-13:
-      item-model: "voicenation:icon_server"
+      item-model: "voicenation:icon_lobby_selector"
     slot-14:
-      item-model: "voicenation:icon_server"
+      item-model: "voicenation:icon_lobby_selector"
     slot-15:
-      item-model: "voicenation:icon_server"
+      item-model: "voicenation:icon_lobby_selector"
     slot-16:
-      item-model: "voicenation:icon_server"
+      item-model: "voicenation:icon_lobby_selector"
     slot-18:
       item-model: "voicenation:icon_prev_page"
     slot-22:
@@ -133,9 +133,9 @@ punish-categories:
   overlay-title: ""
   items:
     slot-10:
-      item-model: "voicenation:icon_chat_report"
+      item-model: "voicenation:icon_punish"
     slot-14:
-      item-model: "voicenation:icon_cheat_report"
+      item-model: "voicenation:icon_punish"
     slot-16:
       item-model: "voicenation:icon_close"
 
@@ -164,9 +164,9 @@ report-type:
   overlay-title: ""
   items:
     slot-11:
-      item-model: "voicenation:icon_chat_report"
+      item-model: "voicenation:icon_report"
     slot-15:
-      item-model: "voicenation:icon_gameplay_report"
+      item-model: "voicenation:icon_report"
     slot-22:
       item-model: "voicenation:icon_close"
 
@@ -179,9 +179,9 @@ report-review:
   overlay-title: ""
   items:
     slot-10:
-      item-model: "voicenation:icon_chat_report"
+      item-model: "voicenation:icon_report"
     slot-14:
-      item-model: "voicenation:icon_cheat_report"
+      item-model: "voicenation:icon_report"
     slot-16:
       item-model: "voicenation:icon_close"
 
@@ -212,6 +212,9 @@ admin-spectate:
   glyph: "\uE01A"
   title-color: "#FFFFFF"
   overlay-title: ""
+  items:
+    default:
+      item-model: "voicenation:icon_spectate"
 
 reason-input:
   enabled: true

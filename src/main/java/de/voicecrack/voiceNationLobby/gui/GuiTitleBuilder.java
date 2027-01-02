@@ -39,24 +39,57 @@ public final class GuiTitleBuilder {
     public void reload() {
         File configFile = new File(plugin.getDataFolder(), "gui-textures.yml");
         YamlConfiguration loaded = YamlConfiguration.loadConfiguration(configFile);
-        if (loaded.getInt("config-version", 0) < 2) {
+        int configVersion = loaded.getInt("config-version", 0);
+        if (configVersion < 3) {
             try {
-                String contents = Files.readString(configFile.toPath(), StandardCharsets.UTF_8)
-                        .replaceAll("(?m)^([ \\t]*enabled:[ \\t]*)false[ \\t]*$", "$1true");
+                String contents = Files.readString(configFile.toPath(), StandardCharsets.UTF_8);
+                if (configVersion < 2) {
+                    contents = contents.replaceAll("(?m)^([ \\t]*enabled:[ \\t]*)false[ \\t]*$", "$1true");
+                }
+                contents = contents
+                        .replace("voicenation:icon_server", "voicenation:icon_lobby_selector")
+                        .replace("voicenation:icon_chat_report", "voicenation:icon_report")
+                        .replace("voicenation:icon_cheat_report", "voicenation:icon_report")
+                        .replace("voicenation:icon_gameplay_report", "voicenation:icon_report");
+                if (!loaded.contains("admin-spectate.items")) {
+                    contents = insertMenuItems(contents, "admin-spectate",
+                            "  items:\n    default:\n      item-model: \"voicenation:icon_spectate\"");
+                }
                 if (loaded.contains("config-version")) {
-                    contents = contents.replaceAll("(?m)^config-version:[^\\r\\n]*$", "config-version: 2");
+                    contents = contents.replaceAll("(?m)^config-version:[^\\r\\n]*$", "config-version: 3");
                 } else {
-                    contents = contents.stripTrailing() + "\n\nconfig-version: 2\n";
+                    contents = contents.stripTrailing() + "\n\nconfig-version: 3\n";
                 }
                 Files.writeString(configFile.toPath(), contents, StandardCharsets.UTF_8);
             } catch (IOException exception) {
-                throw new IllegalStateException("Could not migrate gui-textures.yml to version 2.", exception);
+                throw new IllegalStateException("Could not migrate gui-textures.yml to version 3.", exception);
             }
             loaded = YamlConfiguration.loadConfiguration(configFile);
         }
         textures = loaded;
         INVALID_COLOR_WARNINGS.clear();
         INVALID_ITEM_MODEL_WARNINGS.clear();
+    }
+
+    private static String insertMenuItems(String contents, String menuId, String itemsYaml) {
+        int menuStart = contents.indexOf(menuId + ":");
+        if (menuStart < 0) return contents.stripTrailing() + "\n\n" + menuId + ":\n" + itemsYaml + "\n";
+        int menuEnd = contents.length();
+        int lineStart = contents.indexOf('\n', menuStart);
+        while (lineStart >= 0 && lineStart + 1 < contents.length()) {
+            lineStart++;
+            int lineEnd = contents.indexOf('\n', lineStart);
+            if (lineEnd < 0) lineEnd = contents.length();
+            String line = contents.substring(lineStart, lineEnd);
+            if (!line.isBlank() && !Character.isWhitespace(line.charAt(0))
+                    && !line.startsWith("#") && line.endsWith(":")) {
+                menuEnd = lineStart;
+                break;
+            }
+            lineStart = lineEnd;
+        }
+        return contents.substring(0, menuEnd).stripTrailing() + "\n" + itemsYaml + "\n"
+                + contents.substring(menuEnd);
     }
 
     public boolean isEnabled(GuiType guiType) {
