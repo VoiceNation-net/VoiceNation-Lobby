@@ -2,6 +2,7 @@ package de.voicecrack.voiceNationLobby.managers;
 
 import de.voicecrack.voiceNationLobby.config.LobbyConfig;
 import de.voicecrack.voiceNationLobby.database.DatabaseManager;
+import de.voicecrack.voiceNationLobby.gui.GuiTitleBuilder;
 import de.voicecrack.voiceNationLobby.util.LobbyItems;
 import de.voicecrack.voiceNationLobby.util.LobbyText;
 import org.bukkit.Bukkit;
@@ -27,25 +28,36 @@ public final class HotbarManager {
     private final JavaPlugin plugin;
     private final LobbyConfig config;
     private final DatabaseManager database;
+    private final GuiTitleBuilder titleBuilder;
     private final Map<UUID, Visibility> visibility = new ConcurrentHashMap<>();
     private final Set<UUID> changedVisibility = ConcurrentHashMap.newKeySet();
 
-    public HotbarManager(JavaPlugin plugin, LobbyConfig config, DatabaseManager database) {
+    public HotbarManager(JavaPlugin plugin, LobbyConfig config, DatabaseManager database,
+                         GuiTitleBuilder titleBuilder) {
         this.plugin = plugin;
         this.config = config;
         this.database = database;
+        this.titleBuilder = titleBuilder;
     }
 
     public void setHotbar(Player player) {
-        player.getInventory().setItem(0, LobbyItems.item(Material.COMPASS, "<gradient:#E03CE0:#FF55FF>Navigator</gradient>",
-                List.of("<gray>Choose a game mode")));
-        player.getInventory().setItem(1, LobbyItems.playerHead(player, "<#FF55FF>Friends</#FF55FF>",
-                List.of("<gray>View your friends and requests")));
-        player.getInventory().setItem(4, LobbyItems.item(Material.ENDER_CHEST, "<#E03CE0>Daily Rewards</#E03CE0>",
-                List.of("<gray>Claim your daily reward")));
+        ItemStack navigator = LobbyItems.item(Material.COMPASS,
+                "<gradient:#E03CE0:#FF55FF>Navigator</gradient>", List.of("<gray>Choose a game mode"));
+        titleBuilder.applyItemModel(navigator, "server-navigator", "hotbar-navigator");
+        player.getInventory().setItem(0, navigator);
+        ItemStack friends = LobbyItems.playerHead(player, "<#FF55FF>Friends</#FF55FF>",
+                List.of("<gray>View your friends and requests"));
+        titleBuilder.applyItemModel(friends, "friends", "hotbar-friends");
+        player.getInventory().setItem(1, friends);
+        ItemStack rewards = LobbyItems.item(Material.ENDER_CHEST, "<#E03CE0>Daily Rewards</#E03CE0>",
+                List.of("<gray>Claim your daily reward"));
+        titleBuilder.applyItemModel(rewards, "daily-rewards", "hotbar-daily-rewards");
+        player.getInventory().setItem(4, rewards);
         player.getInventory().setItem(7, visibilityItem(Visibility.ALL));
-        player.getInventory().setItem(8, LobbyItems.item(Material.NETHER_STAR, "<#FF55FF>Lobby Selector</#FF55FF>",
-                List.of("<gray>Choose a lobby")));
+        ItemStack selector = LobbyItems.item(Material.NETHER_STAR, "<#FF55FF>Lobby Selector</#FF55FF>",
+                List.of("<gray>Choose a lobby"));
+        titleBuilder.applyItemModel(selector, "lobby-selector", "hotbar-lobby-selector");
+        player.getInventory().setItem(8, selector);
     }
 
     public void initializePlayer(Player player) {

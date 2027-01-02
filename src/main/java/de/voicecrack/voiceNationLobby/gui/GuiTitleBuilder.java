@@ -1,10 +1,10 @@
 package de.voicecrack.voiceNationLobby.gui;
 
 import de.voicecrack.voiceNationLobby.util.LobbyText;
+import org.bukkit.NamespacedKey;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
-import org.bukkit.Material;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
@@ -22,8 +22,8 @@ import static de.voicecrack.voiceNationLobby.gui.VoiceNationGuiHolder.GuiType;
 public final class GuiTitleBuilder {
     private static final Key DEFAULT_FONT = Key.key("voicenation", "gui");
     private static final String DEFAULT_PREFIX = "\uF808";
-    private static final int TRANSPARENT_SLOT_MODEL_DATA = 1001;
     private static final Set<String> INVALID_COLOR_WARNINGS = ConcurrentHashMap.newKeySet();
+    private static final Set<String> INVALID_ITEM_MODEL_WARNINGS = ConcurrentHashMap.newKeySet();
 
     private final JavaPlugin plugin;
     private volatile YamlConfiguration textures;
@@ -36,6 +36,7 @@ public final class GuiTitleBuilder {
     public void reload() {
         textures = YamlConfiguration.loadConfiguration(new File(plugin.getDataFolder(), "gui-textures.yml"));
         INVALID_COLOR_WARNINGS.clear();
+        INVALID_ITEM_MODEL_WARNINGS.clear();
     }
 
     public boolean isEnabled(GuiType guiType) {
@@ -70,33 +71,39 @@ public final class GuiTitleBuilder {
         return title;
     }
 
-    public void applyCustomModelData(Inventory inventory, GuiType guiType) {
-        applyCustomModelData(inventory, menuId(guiType));
+    public void applyItemModels(Inventory inventory, GuiType guiType) {
+        applyItemModels(inventory, menuId(guiType));
     }
 
-    public void applyCustomModelData(Inventory inventory, String menuId) {
+    public void applyItemModels(Inventory inventory, String menuId) {
         for (int slot = 0; slot < inventory.getSize(); slot++) {
             ItemStack item = inventory.getItem(slot);
             if (item == null) continue;
-            applyCustomModelData(item, menuId, "slot-" + slot);
+            applyItemModel(item, menuId, "slot-" + slot);
             inventory.setItem(slot, item);
         }
     }
 
-    public void applyCustomModelData(ItemStack item, GuiType guiType, String itemId) {
-        applyCustomModelData(item, menuId(guiType), itemId);
+    public void applyItemModel(ItemStack item, GuiType guiType, String itemId) {
+        applyItemModel(item, menuId(guiType), itemId);
     }
 
-    private void applyCustomModelData(ItemStack item, String menuId, String itemId) {
-        int customModelData = textures.getInt(
-                menuId + ".items." + itemId + ".custom-model-data",
-                textures.getInt(menuId + ".items.default.custom-model-data", 0));
-        if (customModelData <= 0) return;
-
+    public void applyItemModel(ItemStack item, String menuId, String itemId) {
+        if (!textures.getBoolean(menuId + ".enabled", false)) return;
+        String itemModel = textures.getString(menuId + ".items." + itemId + ".item-model",
+                textures.getString(menuId + ".items.default.item-model", ""));
+        if (itemModel == null || itemModel.isBlank()) return;
+        NamespacedKey key = NamespacedKey.fromString(itemModel);
+        if (key == null) {
+            if (INVALID_ITEM_MODEL_WARNINGS.add(menuId + ":" + itemId)) {
+                plugin.getLogger().warning("Invalid GUI item-model for '" + menuId + "." + itemId
+                        + "': " + itemModel);
+            }
+            return;
+        }
         ItemMeta meta = item.getItemMeta();
         if (meta == null) return;
-        if (customModelData == TRANSPARENT_SLOT_MODEL_DATA && item.getType() == Material.PAPER) return;
-        meta.setCustomModelData(customModelData);
+        meta.setItemModel(key);
         item.setItemMeta(meta);
     }
 

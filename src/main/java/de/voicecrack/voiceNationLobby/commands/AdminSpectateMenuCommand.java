@@ -61,7 +61,7 @@ public final class AdminSpectateMenuCommand implements CommandExecutor {
         inventory.setItem(12, toggleItem(player, Material.DIAMOND_PICKAXE, "Break", AdminSpectateManager.Option.BREAK));
         inventory.setItem(14, toggleItem(player, Material.DROPPER, "Drop and pickup items", AdminSpectateManager.Option.DROP));
         inventory.setItem(16, toggleItem(player, Material.SLIME_BALL, "Collision", AdminSpectateManager.Option.COLLISION));
-        titleBuilder.applyCustomModelData(inventory, GuiType.ADMIN_SPECTATE);
+        titleBuilder.applyItemModels(inventory, GuiType.ADMIN_SPECTATE);
         player.openInventory(inventory);
     }
 

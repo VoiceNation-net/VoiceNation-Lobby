@@ -7,14 +7,9 @@
 # glyph is unique to this Lobby GUI. title-color must remain #FFFFFF so the PNG is not tinted.
 # overlay-title is optional white text appended after the bitmap.
 #
-# Optional item custom model data is configured by inventory slot or under items.default.
-# For example:
-#   items:
-#     slot-13:
-#       custom-model-data: 1000
-# Custom Model Data 1001 is reserved for transparent paper and is never applied to
-# Paper buttons by the GUI helper.
-# A value of 0 disables the override. Slots are counted from 0.
+# Optional custom item models are configured by inventory slot or hotbar action.
+# They are applied only while the matching GUI is enabled; otherwise vanilla
+# material icons remain unchanged. Slots are counted from 0.
 
 server-navigator:
   enabled: false
@@ -24,8 +19,28 @@ server-navigator:
   title-color: "#FFFFFF"
   overlay-title: ""
   items:
-    default:
-      custom-model-data: 0
+    hotbar-navigator:
+      item-model: "voicenation:icon_manhunt"
+    slot-10:
+      item-model: "voicenation:icon_server"
+    slot-11:
+      item-model: "voicenation:icon_server"
+    slot-12:
+      item-model: "voicenation:icon_server"
+    slot-13:
+      item-model: "voicenation:icon_server"
+    slot-14:
+      item-model: "voicenation:icon_server"
+    slot-15:
+      item-model: "voicenation:icon_server"
+    slot-16:
+      item-model: "voicenation:icon_server"
+    slot-18:
+      item-model: "voicenation:icon_previous"
+    slot-22:
+      item-model: "voicenation:icon_close"
+    slot-26:
+      item-model: "voicenation:icon_next"
 
 friends:
   enabled: false
@@ -35,8 +50,14 @@ friends:
   title-color: "#FFFFFF"
   overlay-title: ""
   items:
-    default:
-      custom-model-data: 0
+    hotbar-friends:
+      item-model: "voicenation:icon_friends"
+    slot-36:
+      item-model: "voicenation:icon_previous"
+    slot-40:
+      item-model: "voicenation:icon_close"
+    slot-44:
+      item-model: "voicenation:icon_next"
 
 daily-rewards:
   enabled: false
@@ -46,8 +67,10 @@ daily-rewards:
   title-color: "#FFFFFF"
   overlay-title: ""
   items:
-    default:
-      custom-model-data: 0
+    hotbar-daily-rewards:
+      item-model: "voicenation:icon_daily_reward"
+    slot-13:
+      item-model: "voicenation:icon_daily_reward"
 
 lobby-selector:
   enabled: false
@@ -57,8 +80,28 @@ lobby-selector:
   title-color: "#FFFFFF"
   overlay-title: ""
   items:
-    default:
-      custom-model-data: 0
+    hotbar-lobby-selector:
+      item-model: "voicenation:icon_server"
+    slot-10:
+      item-model: "voicenation:icon_server"
+    slot-11:
+      item-model: "voicenation:icon_server"
+    slot-12:
+      item-model: "voicenation:icon_server"
+    slot-13:
+      item-model: "voicenation:icon_server"
+    slot-14:
+      item-model: "voicenation:icon_server"
+    slot-15:
+      item-model: "voicenation:icon_server"
+    slot-16:
+      item-model: "voicenation:icon_server"
+    slot-18:
+      item-model: "voicenation:icon_previous"
+    slot-22:
+      item-model: "voicenation:icon_close"
+    slot-26:
+      item-model: "voicenation:icon_next"
 
 punish-players:
   enabled: false
@@ -68,8 +111,12 @@ punish-players:
   title-color: "#FFFFFF"
   overlay-title: ""
   items:
-    default:
-      custom-model-data: 0
+    slot-36:
+      item-model: "voicenation:icon_previous"
+    slot-40:
+      item-model: "voicenation:icon_close"
+    slot-44:
+      item-model: "voicenation:icon_next"
 
 punish-categories:
   enabled: false
@@ -79,8 +126,12 @@ punish-categories:
   title-color: "#FFFFFF"
   overlay-title: ""
   items:
-    default:
-      custom-model-data: 0
+    slot-10:
+      item-model: "voicenation:icon_chat_report"
+    slot-14:
+      item-model: "voicenation:icon_cheat_report"
+    slot-16:
+      item-model: "voicenation:icon_close"
 
 report-players:
   enabled: false
@@ -90,8 +141,12 @@ report-players:
   title-color: "#FFFFFF"
   overlay-title: ""
   items:
-    default:
-      custom-model-data: 0
+    slot-36:
+      item-model: "voicenation:icon_previous"
+    slot-40:
+      item-model: "voicenation:icon_close"
+    slot-44:
+      item-model: "voicenation:icon_next"
 
 report-type:
   enabled: false
@@ -101,8 +156,12 @@ report-type:
   title-color: "#FFFFFF"
   overlay-title: ""
   items:
-    default:
-      custom-model-data: 0
+    slot-11:
+      item-model: "voicenation:icon_chat_report"
+    slot-15:
+      item-model: "voicenation:icon_gameplay_report"
+    slot-22:
+      item-model: "voicenation:icon_close"
 
 report-review:
   enabled: false
@@ -112,8 +171,12 @@ report-review:
   title-color: "#FFFFFF"
   overlay-title: ""
   items:
-    default:
-      custom-model-data: 0
+    slot-10:
+      item-model: "voicenation:icon_chat_report"
+    slot-14:
+      item-model: "voicenation:icon_cheat_report"
+    slot-16:
+      item-model: "voicenation:icon_close"
 
 party-menu:
   enabled: false
@@ -123,8 +186,16 @@ party-menu:
   title-color: "#FFFFFF"
   overlay-title: ""
   items:
-    default:
-      custom-model-data: 0
+    slot-18:
+      item-model: "voicenation:icon_previous"
+    slot-20:
+      item-model: "voicenation:icon_party"
+    slot-22:
+      item-model: "voicenation:icon_close"
+    slot-24:
+      item-model: "voicenation:icon_party"
+    slot-26:
+      item-model: "voicenation:icon_next"
 
 admin-spectate:
   enabled: false
@@ -133,9 +204,6 @@ admin-spectate:
   glyph: "\uE01A"
   title-color: "#FFFFFF"
   overlay-title: ""
-  items:
-    default:
-      custom-model-data: 0
 
 reason-input:
   enabled: false
@@ -144,6 +212,3 @@ reason-input:
   glyph: "\uE01B"
   title-color: "#FFFFFF"
   overlay-title: ""
-  items:
-    default:
-      custom-model-data: 0

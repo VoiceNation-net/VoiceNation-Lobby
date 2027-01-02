@@ -117,7 +117,7 @@ public final class GuiManager {
             holder.setInventory(inventory);
             fillFrame(inventory);
             inventory.setItem(13, item(Material.EMERALD, "<#FF55FF>Daily Reward</#FF55FF>", lore));
-            titleBuilder.applyCustomModelData(inventory, GuiType.REWARDS);
+            titleBuilder.applyItemModels(inventory, GuiType.REWARDS);
             player.openInventory(inventory);
         })).exceptionally(error -> {
             plugin.getLogger().log(Level.WARNING, "Could not load daily reward for " + player.getName(), error);
@@ -170,7 +170,7 @@ public final class GuiManager {
                     List.of("<gray>Click to enter a reason")));
         }
         inventory.setItem(16, item(Material.BARRIER, "<red>Deny Report (No Violation)</red>", List.of()));
-        titleBuilder.applyCustomModelData(inventory, GuiType.PUNISH_CATEGORIES);
+        titleBuilder.applyItemModels(inventory, GuiType.PUNISH_CATEGORIES);
         player.openInventory(inventory);
     }
 
@@ -217,7 +217,7 @@ public final class GuiManager {
         AnvilInventory inventory = view.getTopInventory();
         inventory.setFirstItem(paper);
         view.setRepairCost(0);
-        titleBuilder.applyCustomModelData(inventory, "reason-input");
+        titleBuilder.applyItemModels(inventory, "reason-input");
         player.openInventory(view);
     }
 
@@ -340,7 +340,7 @@ public final class GuiManager {
         inventory.setItem(15, item(Material.IRON_SWORD, "<#E03CE0>Gameplay Report",
                 List.of("<gray>Report gameplay behavior")));
         inventory.setItem(22, item(Material.BARRIER, "<red>Cancel", List.of()));
-        titleBuilder.applyCustomModelData(inventory, GuiType.REPORT_TYPE);
+        titleBuilder.applyItemModels(inventory, GuiType.REPORT_TYPE);
         player.openInventory(inventory);
     }
 
@@ -366,7 +366,7 @@ public final class GuiManager {
         }
         inventory.setItem(16, item(Material.BARRIER, "<red>Deny Report (No Violation)</red>",
                 List.of("<gray>Close this report without punishment")));
-        titleBuilder.applyCustomModelData(inventory, GuiType.REPORT_REVIEW);
+        titleBuilder.applyItemModels(inventory, GuiType.REPORT_REVIEW);
         player.openInventory(inventory);
     }
 
@@ -425,7 +425,7 @@ public final class GuiManager {
         if (start + visible < members.size()) {
             inventory.setItem(26, item(Material.ARROW, "<#FF55FF>Next Page</#FF55FF>", List.of()));
         }
-        titleBuilder.applyCustomModelData(inventory, GuiType.PARTY);
+        titleBuilder.applyItemModels(inventory, GuiType.PARTY);
         player.openInventory(inventory);
     }
 
@@ -531,7 +531,7 @@ public final class GuiManager {
             int visible = Math.min(7, Math.max(0, rows.size() - page * 7));
             for (int i = 0; i < visible; i++) {
                 ItemStack item = lobbyItem(rows.get(page * 7 + i));
-                titleBuilder.applyCustomModelData(item, GuiType.LOBBY_SELECTOR,
+                titleBuilder.applyItemModel(item, GuiType.LOBBY_SELECTOR,
                         "slot-" + (firstSlot + i));
                 inventory.setItem(firstSlot + i, item);
             }
@@ -626,7 +626,7 @@ public final class GuiManager {
         if (start + visible < rows.size()) {
             inventory.setItem(26, item(Material.ARROW, "<#FF55FF>Next Page</#FF55FF>", List.of()));
         }
-        titleBuilder.applyCustomModelData(inventory, type);
+        titleBuilder.applyItemModels(inventory, type);
         player.openInventory(inventory);
     }
 
@@ -653,7 +653,7 @@ public final class GuiManager {
         if (start + 36 < entries.size()) {
             inventory.setItem(44, item(Material.ARROW, "<#FF55FF>Next Page</#FF55FF>", List.of()));
         }
-        titleBuilder.applyCustomModelData(inventory, type);
+        titleBuilder.applyItemModels(inventory, type);
         player.openInventory(inventory);
     }
 
@@ -817,7 +817,7 @@ public final class GuiManager {
             ItemStack privacyButton = item(Material.LEVER, "<#FF55FF>Private Mode: "
                             + (privateMode ? "<green>Enabled" : "<red>Disabled"),
                     List.of("<gray>Click to change party privacy"));
-            titleBuilder.applyCustomModelData(privacyButton, GuiType.PARTY, "slot-20");
+            titleBuilder.applyItemModel(privacyButton, GuiType.PARTY, "slot-20");
             holder.getInventory().setItem(20, privacyButton);
             messaging.runCoreCommand(player, "party private");
             Bukkit.getScheduler().runTaskLater(plugin,
